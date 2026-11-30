@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>EvoStewards</title>
+  <!-- Entry point for the Capacitor store app (it requires index.html); the web app itself is StewardsApp.html. -->
+  <script>
+  (function () {
+    function go() { location.replace('StewardsApp.html' + location.search + location.hash); }
+    // Store app only: tell the OTA updater this bundle loaded, or it rolls back to the previous one.
+    try {
+      var C = window.Capacitor;
+      var U = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.CapacitorUpdater;
+      if (U) {
+        U.notifyAppReady().catch(function () {}).then(go);
+        setTimeout(go, 1500);
+        return;
+      }
+    } catch (_) {}
+    go();
+  })();
+  </script>
+</head>
+<body style="margin:0;background:#F6F4EF"></body>
+</html>

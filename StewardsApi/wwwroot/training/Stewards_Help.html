@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>EvoStewards help</title>
+  <style>
+    /* Self-contained (no CDN): works offline and inside the store app. Same layout as the EvoSJ / EvoShowing help. */
+    :root { --cream:#F6F4EF; --ink:#1C1B18; --muted:#6B6A65; --green:#146C4E; --green-soft:#E4F0E2; --orange:#ED6B1A; --orange-dark:#C4540D; --amber:#B45309; --amber-soft:#FEF3C7; }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 172px; }
+    body { margin: 0; font-family: 'DM Sans', system-ui, -apple-system, sans-serif; background: #e8e4dc; color: var(--ink); font-size: 15px; line-height: 1.45; }
+    .page { max-width: 480px; margin: 0 auto; background: #fff; min-height: 100dvh; box-shadow: 0 20px 50px rgba(28,27,24,.12); padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+    body.embedded .page { box-shadow: none; }
+    .back-to-app { display: none; width: 100%; background: #1C1B18; color: #fff; font-weight: 700; font-size: 14px; padding: 11px 14px; border: 0; text-align: left; cursor: pointer; }
+    body.fullpage .back-to-app { display: block; }
+    html.native-app body.fullpage .back-to-app { padding-top: calc(11px + env(safe-area-inset-top)); }
+    .top { position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid rgba(28,27,24,.08); padding: 10px 16px 8px; }
+    .kicker { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .title { font-family: 'Playfair Display', Georgia, serif; font-size: 20px; font-weight: 700; }
+    .screens { display: flex; gap: 6px; overflow-x: auto; margin: 8px -16px 0; padding: 0 16px 2px; scrollbar-width: none; }
+    .screens::-webkit-scrollbar { display: none; }
+    .screens button { flex: 0 0 auto; font: inherit; font-size: 12px; font-weight: 800; padding: 6px 11px; border-radius: 999px; border: 1.5px solid rgba(28,27,24,.14); background: #fff; color: var(--ink); cursor: pointer; }
+    .screens button.on { background: var(--orange); border-color: var(--orange); color: #fff; }
+    .jump { display: flex; gap: 6px; margin-top: 8px; }
+    .jump a { flex: 1; text-align: center; font-size: 12px; font-weight: 800; padding: 7px 6px; border-radius: 999px; text-decoration: none; }
+    .jump .j-normal { background: var(--green-soft); color: var(--green); }
+    .jump .j-exc { background: var(--amber-soft); color: #92400e; }
+    .screen-help { display: none; }
+    .screen-help.on { display: block; }
+    .sec { padding: 0 16px; }
+    .card { background: var(--cream); border: 1px solid rgba(28,27,24,.08); border-radius: 14px; padding: 14px; margin: 12px 0; }
+    .btn { display: block; width: 100%; text-align: center; text-decoration: none; font-weight: 800; font-size: 15px; border-radius: 14px; padding: 13px 12px; margin: 8px 0; border: 0; cursor: pointer; font-family: inherit; }
+    .btn-orange { background: var(--orange); color: #fff; }
+    .part { margin: 22px 0 6px; padding: 14px 16px; color: #fff; }
+    .part.normal { background: var(--green); }
+    .part.exc { background: var(--amber); }
+    .part .p-kicker { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
+    .part .p-title { font-size: 22px; font-weight: 800; line-height: 1.15; margin-top: 2px; }
+    .part p { margin: 6px 0 0; font-size: 13px; opacity: .95; }
+    h3 { font-size: 17px; margin: 20px 0 6px; display: flex; align-items: center; gap: 8px; }
+    .num { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; background: var(--green); color: #fff; font-size: 14px; font-weight: 800; }
+    .letter { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 8px; background: var(--amber); color: #fff; font-size: 14px; font-weight: 800; }
+    .exc-card { border: 1.5px solid #F2C98B; background: #FFFBF3; border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
+    .exc-card h3 { margin-top: 0; }
+    .when { font-size: 13px; color: #92400e; background: var(--amber-soft); border-radius: 8px; padding: 6px 9px; margin: 4px 0 8px; }
+    ol, ul { margin: 6px 0; padding-left: 22px; }
+    li { margin: 4px 0; }
+    .tip { font-size: 13px; color: var(--muted); }
+    .warn { font-size: 13px; color: #92400e; background: var(--amber-soft); border: 1px solid #F2C98B; border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+    .kbd { display: inline-block; font-weight: 800; font-size: 12.5px; padding: 1px 7px; border-radius: 6px; border: 1.5px solid rgba(28,27,24,.18); background: #fff; white-space: nowrap; }
+    .kbd.g { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+    .kbd.o { border-color: var(--orange-dark); color: var(--orange-dark); background: #FFF7ED; }
+    .kbd.r { border-color: #B71C1C; color: #B71C1C; background: #FDECEC; }
+    .toc { list-style: none; padding: 0; margin: 4px 0 0; }
+    .toc li { margin: 0; border-top: 1px solid rgba(28,27,24,.07); }
+    .toc li:first-child { border-top: 0; }
+    .toc a { display: flex; gap: 10px; align-items: center; padding: 8px 2px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14px; }
+    .toc .grp { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 10px 0 2px; border-top: 0; }
+    .toc .grp.normal { color: var(--green); }
+    .toc .grp.exc { color: #92400e; }
+    .shot { width: 100%; border-radius: 12px; border: 1px solid rgba(28,27,24,.12); overflow: hidden; background: var(--cream); position: relative; margin: 8px 0; }
+    .shot iframe { width: 390px; height: 820px; border: 0; transform-origin: top left; pointer-events: none; position: absolute; left: 0; }
+    .check li { list-style: none; margin-left: -18px; }
+    .foot { font-size: 11px; color: #9C9B96; text-align: center; margin-top: 20px; }
+  </style>
+</head>
+<body>
+<button type="button" class="back-to-app" onclick="returnToApp()">← Back to EvoStewards</button>
+<div class="page">
+  <div class="top">
+    <div class="kicker">EvoStewards · Stewards, medics, yarding</div>
+    <div class="title" id="help-title">Help</div>
+    <div class="screens" id="screen-chips">
+      <button type="button" data-screen="home">Home</button>
+      <button type="button" data-screen="stewards">Stewards</button>
+    </div>
+    <div class="jump">
+      <a class="j-normal" href="#" data-part="normal">Part 1 · Normal operation</a>
+      <a class="j-exc" href="#" data-part="exceptions">Part 2 · Exceptions</a>
+    </div>
+  </div>
+
+  <!-- ============================== HOME ============================== -->
+  <section class="screen-help" data-screen="home" data-title="Home screen">
+    <div class="sec">
+      <div class="card" style="background:#fff;">
+        <div style="font-weight:800;font-size:15px;">Contents</div>
+        <ul class="toc">
+          <li class="grp normal">Part 1 · Normal operation</li>
+          <li><a href="#home-n1"><span class="num">1</span>Sign in</a></li>
+          <li><a href="#home-n2"><span class="num">2</span>Check the event</a></li>
+          <li><a href="#home-n3"><span class="num">3</span>Open your screen</a></li>
+          <li class="grp exc">Part 2 · Exceptions</li>
+          <li><a href="#home-xa"><span class="letter">A</span>"You are not listed for an event yet"</a></li>
+          <li><a href="#home-xb"><span class="letter">B</span>Test event, or the wrong event</a></li>
+          <li><a href="#home-xc"><span class="letter">C</span>Asked to sign in again</a></li>
+          <li><a href="#home-xd"><span class="letter">D</span>No signal</a></li>
+          <li><a href="#home-xe"><span class="letter">E</span>"New version" banner</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="part normal" id="home-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>What you do when you arrive at the event.</p></div>
+    <div class="sec">
+      <h3 id="home-n1"><span class="num">1</span>Sign in</h3>
+      <ol>
+        <li>Tap <strong>Sign in</strong> and enter <strong>your own email</strong> (the one the secretary has for you).</li>
+        <li>Pick your name, then sign in with your password, <strong>Email me a login link</strong>, <strong>Text me a code</strong> or the <strong>event code</strong> from the organiser.</li>
+        <li>You stay signed in on this phone for the whole event.</li>
+      </ol>
+      <p class="tip">There is no "forgot password": use the email link or the text code instead.</p>
+      <h3 id="home-n2"><span class="num">2</span>Check the event</h3>
+      <p>The event name at the top should be the event you are working at. It opens by itself from <strong>2 days before</strong> the start until the end of the event, once the secretary has listed you as a steward, medic or yarding convenor.</p>
+      <h3 id="home-n3"><span class="num">3</span>Open your screen</h3>
+      <p>Tap <span class="kbd g">Stewards</span>. Medics and yarding convenors get their own buttons later.</p>
+    </div>
+    <div class="part exc" id="home-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
+    <div class="sec">
+      <div class="exc-card" id="home-xa">
+        <h3><span class="letter">A</span>"You are not listed for an event yet"</h3>
+        <div class="when"><strong>When:</strong> you signed in but no event opens.</div>
+        <ul>
+          <li>The secretary has not listed you for the event yet, or the event is more than 2 days away. The screen checks again every 30 seconds; tap <strong>Check now</strong> to check straight away.</li>
+          <li>Still nothing on the day? Ask the secretary to check you are listed with the same email.</li>
+        </ul>
+      </div>
+      <div class="exc-card" id="home-xb">
+        <h3><span class="letter">B</span>Test event, or the wrong event</h3>
+        <div class="when"><strong>When:</strong> the event says "Test event", or is not the event you are at.</div>
+        <p>With no current event you may see the test event (only if you have used Evo apps before). Nothing you do there counts. Your real event replaces it by itself once it opens.</p>
+      </div>
+      <div class="exc-card" id="home-xc">
+        <h3><span class="letter">C</span>Asked to sign in again</h3>
+        <div class="when"><strong>When:</strong> the sign-in box appears by itself.</div>
+        <p>The phone was not used for about 6 days, so the sign-in ran out. Sign in again the same way.</p>
+      </div>
+      <div class="exc-card" id="home-xd">
+        <h3><span class="letter">D</span>No signal</h3>
+        <div class="when"><strong>When:</strong> the top right says <span class="kbd">OFFLINE</span>.</div>
+        <p>The app still opens on the event this phone last had. Anything that needs the server waits until the signal is back.</p>
+      </div>
+      <div class="exc-card" id="home-xe">
+        <h3><span class="letter">E</span>"New version" banner</h3>
+        <div class="when"><strong>When:</strong> a banner says a new version is ready.</div>
+        <p>Tap it, or <span class="kbd o">Settings</span> → <strong>Check for latest version &amp; reload</strong>. You stay signed in.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== STEWARDS ============================== -->
+  <section class="screen-help" data-screen="stewards" data-title="Stewards">
+    <div class="sec">
+      <div class="card" style="background:#fff;">
+        <div style="font-weight:800;font-size:15px;">Contents</div>
+        <ul class="toc">
+          <li class="grp normal">Part 1 · Normal operation</li>
+          <li><a href="#stewards-n1"><span class="num">1</span>Open the Stewards screen</a></li>
+          <li class="grp exc">Part 2 · Exceptions</li>
+          <li><a href="#stewards-xa"><span class="letter">A</span>No Stewards button</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="part normal" id="stewards-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>The stewards' tools will be added here.</p></div>
+    <div class="sec">
+      <h3 id="stewards-n1"><span class="num">1</span>Open the Stewards screen</h3>
+      <p>From Home tap <span class="kbd g">Stewards</span>. The screen is empty for now; its tools come in later versions. <span class="kbd">‹ Home</span> goes back.</p>
+    </div>
+    <div class="part exc" id="stewards-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
+    <div class="sec">
+      <div class="exc-card" id="stewards-xa">
+        <h3><span class="letter">A</span>No Stewards button</h3>
+        <div class="when"><strong>When:</strong> Home shows no Stewards button.</div>
+        <p>The button only shows once an event is open. See Home help, exception A.</p>
+      </div>
+    </div>
+    <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
+  </section>
+</div>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search || '');
+  if (params.get('embedded') === '1' || sessionStorage.getItem('stewardsHelpReturn')) document.body.classList.add('embedded');
+  if (params.get('fullpage') === '1') document.body.classList.add('fullpage');
+  try { if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) document.documentElement.classList.add('native-app'); } catch (_) {}
+
+  // App screen -> help screen. The app passes ?screen=<app screen id or help key>.
+  var SCREEN_KEYS = {
+    home: 'home', 'screen-home': 'home',
+    stewards: 'stewards', 'screen-stewards': 'stewards'
+  };
+  var current = '';
+
+  function keepQuery(href) {
+    try {
+      var u = new URL(href, location.href);
+      ['embedded', 'fullpage'].forEach(function (k) { if (params.get(k)) u.searchParams.set(k, params.get(k)); });
+      return u.href;
+    } catch (_) { return href; }
+  }
+
+  // Screen mocks, scaled to the page width. data-h = how much of the 820px screen to show; data-top = start lower down.
+  function scaleShots() {
+    Array.prototype.forEach.call(document.querySelectorAll('.screen-help.on .shot'), function (box) {
+      var ifr = box.querySelector('iframe');
+      if (!ifr) {
+        ifr = document.createElement('iframe');
+        ifr.title = 'Screen';
+        ifr.setAttribute('loading', 'lazy');
+        ifr.setAttribute('tabindex', '-1');
+        ifr.src = box.getAttribute('data-src');
+        box.appendChild(ifr);
+      }
+      var sc = (box.clientWidth || 360) / 390;
+      var h = Number(box.getAttribute('data-h') || 640);
+      var top = Number(box.getAttribute('data-top') || 0);
+      ifr.style.transform = 'scale(' + sc + ')';
+      ifr.style.top = (-top * sc) + 'px';
+      box.style.height = Math.round((h - top) * sc) + 'px';
+    });
+  }
+
+  function showScreen(key) {
+    key = SCREEN_KEYS[key] || key;
+    if (!document.querySelector('.screen-help[data-screen="' + key + '"]')) key = 'home';
+    current = key;
+    Array.prototype.forEach.call(document.querySelectorAll('.screen-help'), function (s) {
+      s.classList.toggle('on', s.getAttribute('data-screen') === key);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#screen-chips button'), function (b) {
+      var on = b.getAttribute('data-screen') === key;
+      b.classList.toggle('on', on);
+      if (on) { try { b.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (_) {} }
+    });
+    var sec = document.querySelector('.screen-help.on');
+    var t = document.getElementById('help-title');
+    if (t && sec) t.textContent = sec.getAttribute('data-title') + ' help';
+    scaleShots();
+  }
+  window.showHelpScreen = showScreen;
+
+  // Scroll so the section sits just under the sticky header (again after the screen mocks have loaded).
+  function goTo(el) {
+    if (!el) return;
+    var run = function () {
+      try {
+        var top = document.querySelector('.top');
+        var h = top ? top.getBoundingClientRect().height : 0;
+        window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - h - 8), behavior: 'auto' });
+      } catch (_) { try { el.scrollIntoView({ block: 'start' }); } catch (__) {} }
+    };
+    run();
+    setTimeout(run, 350);
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('#screen-chips button'), function (b) {
+    b.addEventListener('click', function () { showScreen(b.getAttribute('data-screen')); try { window.scrollTo(0, 0); } catch (_) {} });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.jump a[data-part]'), function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      goTo(document.getElementById(current + '-' + a.getAttribute('data-part')));
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.screen-help a[href^="#"]'), function (a) {
+    a.addEventListener('click', function (e) {
+      var el = document.getElementById(a.getAttribute('href').slice(1));
+      if (!el) return;
+      e.preventDefault();
+      goTo(el);
+    });
+  });
+  window.addEventListener('resize', scaleShots);
+
+  // ?screen=<key>&section=normal | exceptions | n1.. | xa.. (or a full id such as scoring-xd)
+  var section = params.get('section') || (location.hash || '').replace('#', '');
+  var screen = params.get('screen') || '';
+  if (!screen && section && section.indexOf('-') > 0) screen = section.split('-')[0];
+  showScreen(screen || 'home');
+  if (section) {
+    var el = document.getElementById(section) || document.getElementById(current + '-' + section);
+    if (el) setTimeout(function () { goTo(el); }, 80);
+  }
+
+  // Back to the app: the screen the help was opened from (StewardsApp.html?screen=...).
+  window.returnToApp = function () {
+    try {
+      var ret = sessionStorage.getItem('stewardsHelpReturn');
+      if (ret) { sessionStorage.removeItem('stewardsHelpReturn'); window.location.replace(ret); return; }
+    } catch (_) {}
+    try { window.location.replace(new URL('../StewardsApp.html', location.href).href); }
+    catch (_) { window.location.replace('../'); }
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+﻿# =============================================================================
+# Evo volunteer app â€” keep source, ignore deploy zips / secrets / build
+# =============================================================================
+bin/
+obj/
+.vs/
+.vscode/
+node_modules/
+*.user
+*.suo
+*.log
+*.tmp
+*.temp
+*.cache
+*.bak
+*.bak-*
+*~
+~$*
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local databases
+*.accdb
+*.mdb
+*.ldb
+TestDatabase.*
+
+# Zip deploy stays local
+*-Prod-*.zip
+*.zip
+publish-prod/
+publish-prod-*/
+publish/
+
+# Secrets â€” copy appsettings.template.json locally if needed
+appsettings.json
+appsettings.Development.json
+**/appsettings.json
+**/appsettings.Development.json
+!**/appsettings.template.json
+appsettings.*.server.json
+*.secrets.json
+secrets.json
+.env
+.env.*
+
+# Scratch / temp
+_tmp_*/
+_geomtool/
+LocalVideos/
+**/LocalVideos/
+logs/
+**/logs/
+DressageTests/
+**/DressageTests/
+
+# Large media
+*.mp4
+*.wav
+
+# Local AI scratch
+Claude outputs/
+

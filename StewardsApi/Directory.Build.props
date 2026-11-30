@@ -1,0 +1,8 @@
+﻿<Project>
+  <ItemGroup>
+    <Compile Remove="_schema_probe/**" />
+    <Compile Remove="_tmp*/**" />
+    <Content Remove="_schema_probe/**" />
+    <None Remove="_schema_probe/**" />
+  </ItemGroup>
+</Project>

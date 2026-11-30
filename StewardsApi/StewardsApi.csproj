@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RootNamespace>StewardsApi</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared server code (git submodule at the repo root). See evo-server-common/README.md -->
+    <ProjectReference Include="..\evo-server-common\src\Evo.Common\Evo.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The template ships in the deploy zip (no secrets in it); the real appsettings.json stays on the server. -->
+    <Content Update="appsettings.template.json" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
+    <PackageReference Include="Dapper" Version="2.1.35" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.11" />
+    <PackageReference Include="MySqlConnector" Version="2.3.7" />
+    <PackageReference Include="WebPush" Version="1.0.12" />
+    <!-- 3.7.511.8 or later: older AWSSDK has no ap-southeast-6 (NZ) entry and silently signs for us-east-1.
+         S3 is not used yet; it is here so AWSSDK.Core resolves to a version that knows the NZ region (SSM, SES). -->
+    <PackageReference Include="AWSSDK.S3" Version="3.7.511.8" />
+    <PackageReference Include="Amazon.Extensions.Configuration.SystemsManager" Version="6.1.1" />
+    <PackageReference Include="AWSSDK.SimpleEmailV2" Version="3.7.300.12" />
+    <PackageReference Include="AWSSDK.SimpleSystemsManagement" Version="3.7.500" />
+  </ItemGroup>
+
+</Project>

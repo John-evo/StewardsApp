@@ -1,0 +1,6 @@
+{
+  "build": "2026-11-30-std1",
+  "version": "2026-11-30-std1",
+  "app": "EvoStewards",
+  "notes": "First version. Standard Evo app: shared sign-in (password, email link, text code, event code) with session tokens, shared current event (any event you are listed on for an EvoStewards role, NZ date window) and test event (tblApps 'Stewards'), 30 second recheck when not listed, shared update code and service worker, store-app groundwork (Capacitor, OTA), per-screen help. Home has one Stewards button that opens an empty Stewards screen."
+}
