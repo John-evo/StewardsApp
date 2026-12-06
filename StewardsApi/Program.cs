@@ -338,14 +338,15 @@ try
     // ==================== EVENT ====================
     app.MapEvoCurrentEvent(StewardsEvent.Options);
 
-    // Stewards screen (placeholder): says whether the caller may open it on this event. Its content comes later.
-    app.MapGet("/api/stewards/summary", async (HttpContext http, int eventNo) =>
+    // Stewards screen: every rider at the event (unscratched entries), alphabetical, with back numbers, horses and yard numbers.
+    app.MapGet("/api/stewards/riders", async (HttpContext http, int eventNo) =>
     {
         await using var conn = new MySqlConnection(connectionString);
         await conn.OpenAsync();
         if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenStewards))
             return Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
-        return Results.Ok(new { success = true, eventNo, items = Array.Empty<object>() });
+        var riders = await StewardsRiders.LoadAsync(conn, eventNo);
+        return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, riders });
     }).RequireAuthorization();
 
     // ==================== PUSH ====================
