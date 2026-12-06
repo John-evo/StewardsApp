@@ -3,13 +3,13 @@
 // Built like the other Evo apps: shared sign-in (evo-auth.js) with session tokens, shared current event
 // (/api/event/current, NZ date window, test event from tblApps), shared update code and service worker
 // (evo-update.js, evo-sw.js), store-app helpers (evo-native.js), per-screen help (training/Stewards_Help.html).
-// Screens: Stewards (placeholder). Medics and yarding come later.
+// Screens: Stewards (riders at the event, search by back no / yard no / surname; rider details to come). Medics and yarding later.
 // ============================================================
 
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-11-30-std1';
+const APP_VERSION = '2026-12-07-riders1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -433,8 +433,7 @@ function renderHome() {
   if (!hasRiderId(getSessionRiderAutoID())) {
     if (signedOut) signedOut.classList.remove('hidden');
     if (signedIn) signedIn.classList.add('hidden');
-    const st = document.getElementById('screen-stewards');
-    if (st) st.classList.add('hidden');
+    ['screen-stewards', 'screen-rider'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
     if (headerEvent) headerEvent.textContent = 'Not signed in';
     try { updatePwaInstallUi(); } catch (_) {}
     updateNoEventPoll();
@@ -477,25 +476,262 @@ function renderHome() {
 function showScreen(name) {
   const home = document.getElementById('home-signed-in');
   const st = document.getElementById('screen-stewards');
+  const rd = document.getElementById('screen-rider');
   if (home) home.classList.toggle('hidden', name !== 'home');
   if (st) st.classList.toggle('hidden', name !== 'stewards');
+  if (rd) rd.classList.toggle('hidden', name !== 'rider');
   try { window.scrollTo(0, 0); } catch (_) {}
 }
 
-/** Home -> Stewards. The screen has no content yet. */
+// --------------- Stewards: riders at the event ---------------
+// GET /api/stewards/riders?eventNo= : every rider with an unscratched entry, alphabetical (surname, first name), with back
+// numbers, horses, classes and yard numbers. Kept on the phone per event, so the list still shows with no signal.
+
+const RIDERS_CACHE_KEY = 'stewards_riders_v1_';
+const stewards = { eventNo: 0, riders: [], loadedAt: '', loading: false, error: '', mode: 'surname', query: '', fromCache: false };
+
+function ridersCacheKey(eventNo) { return RIDERS_CACHE_KEY + eventNo; }
+
+function loadCachedRiders(eventNo) {
+  try {
+    const raw = localStorage.getItem(ridersCacheKey(eventNo));
+    const p = raw ? JSON.parse(raw) : null;
+    if (p && Array.isArray(p.riders)) return p;
+  } catch (_) {}
+  return null;
+}
+
+function saveCachedRiders(eventNo, riders, loadedAt) {
+  try {
+    // One event at a time: drop other events' lists.
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(RIDERS_CACHE_KEY) === 0 && k !== ridersCacheKey(eventNo)) localStorage.removeItem(k);
+    }
+    localStorage.setItem(ridersCacheKey(eventNo), JSON.stringify({ riders, loadedAt }));
+  } catch (e) { console.warn('[Stewards] rider list not cached', e); }
+}
+
+function riderSurname(r) { return String((r && (r.LastName ?? r.lastName)) || '').trim(); }
+function riderFirstName(r) { return String((r && (r.FirstName ?? r.firstName)) || '').trim(); }
+function riderBackNos(r) { return ((r && (r.BackNos || r.backNos)) || []).map(Number).filter(n => n !== 0); }
+function riderYardNos(r) { return ((r && (r.YardNos || r.yardNos)) || []).map(String); }
+function riderEntries(r) { return (r && (r.Entries || r.entries)) || []; }
+function riderDisplayName(r) {
+  const s = riderSurname(r), f = riderFirstName(r);
+  return s && f ? s + ', ' + f : (s || f || ('Rider #' + (r.RiderAutoID ?? r.riderAutoID)));
+}
+
+function compareRiders(a, b) {
+  const c = riderSurname(a).localeCompare(riderSurname(b), 'en', { sensitivity: 'base' });
+  if (c) return c;
+  return riderFirstName(a).localeCompare(riderFirstName(b), 'en', { sensitivity: 'base' });
+}
+
+const normYard = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+
+/**
+ * The search. Back No: that exact number. Yard No: yard numbers starting with what is typed (spaces and capitals ignored).
+ * Surname: surnames starting with what is typed (capitals, spaces, hyphens and apostrophes ignored). Empty: everyone.
+ */
+function filterRiders(riders, mode, query) {
+  const q = String(query || '').trim();
+  const list = (riders || []).slice().sort(compareRiders);
+  if (!q) return list;
+  if (mode === 'backno') {
+    const n = parseInt(q.replace(/\D/g, ''), 10);
+    if (!Number.isFinite(n)) return [];
+    return list.filter(r => riderBackNos(r).includes(n));
+  }
+  if (mode === 'yard') {
+    const y = normYard(q);
+    return list.filter(r => riderYardNos(r).some(v => normYard(v).startsWith(y)));
+  }
+  const norm = (s) => String(s || '').toLowerCase().replace(/[\s'’\-]/g, '');
+  const s = norm(q);
+  return list.filter(r => norm(riderSurname(r)).startsWith(s));
+}
+
+const SEARCH_MODES = {
+  surname: { label: 'Surname', placeholder: 'Type a surname', inputmode: 'text' },
+  backno: { label: 'Back No', placeholder: 'Type a back number', inputmode: 'numeric' },
+  yard: { label: 'Yard No', placeholder: 'Type a yard number', inputmode: 'text' }
+};
+
+window.setStewardsSearchMode = function (mode) {
+  if (!SEARCH_MODES[mode]) mode = 'surname';
+  stewards.mode = mode;
+  stewards.query = '';
+  const input = document.getElementById('stewards-search');
+  if (input) {
+    input.value = '';
+    input.placeholder = SEARCH_MODES[mode].placeholder;
+    input.setAttribute('inputmode', SEARCH_MODES[mode].inputmode);
+  }
+  document.querySelectorAll('[data-search-mode]').forEach(b => {
+    const on = b.getAttribute('data-search-mode') === mode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  renderRiderList();
+  try { if (input && !window._stewardsNoFocus) input.focus(); } catch (_) {}
+};
+
+window.onStewardsSearchInput = function () {
+  const input = document.getElementById('stewards-search');
+  stewards.query = input ? input.value : '';
+  renderRiderList();
+};
+
+window.clearStewardsSearch = function () {
+  const input = document.getElementById('stewards-search');
+  if (input) input.value = '';
+  stewards.query = '';
+  renderRiderList();
+};
+
+function formatLoadedAt(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' });
+  } catch (_) { return ''; }
+}
+
+function renderRiderList() {
+  const listEl = document.getElementById('stewards-rider-list');
+  const countEl = document.getElementById('stewards-count');
+  const statusEl = document.getElementById('stewards-status');
+  if (!listEl) return;
+
+  if (statusEl) {
+    let msg = '';
+    if (stewards.loading && !stewards.riders.length) msg = 'Loading riders…';
+    else if (stewards.error) msg = stewards.error;
+    statusEl.textContent = msg;
+    statusEl.classList.toggle('hidden', !msg);
+  }
+
+  const shown = filterRiders(stewards.riders, stewards.mode, stewards.query);
+  if (countEl) {
+    const total = stewards.riders.length;
+    const when = formatLoadedAt(stewards.loadedAt);
+    countEl.textContent = (stewards.query.trim() ? shown.length + ' of ' + total : total) + ' rider' + (total === 1 ? '' : 's')
+      + (when ? ' · updated ' + when + (stewards.fromCache ? ' (saved on phone)' : '') : '');
+  }
+
+  if (!shown.length) {
+    listEl.innerHTML = stewards.loading || !stewards.loadedAt && !stewards.riders.length ? '' :
+      '<div class="card p-4 text-sm text-[#6B6A65]">' + (stewards.query.trim()
+        ? 'No rider matches ' + escapeHtml(SEARCH_MODES[stewards.mode].label) + ' "' + escapeHtml(stewards.query.trim()) + '".'
+        : 'No riders are entered for this event yet.') + '</div>';
+    return;
+  }
+
+  listEl.innerHTML = shown.map(r => {
+    const id = entityId(r.RiderAutoID ?? r.riderAutoID);
+    const backs = riderBackNos(r);
+    const yards = riderYardNos(r);
+    const horses = [];
+    riderEntries(r).forEach(e => {
+      const h = String(e.HorseName ?? e.horseName ?? '').trim();
+      if (h && !horses.includes(h)) horses.push(h);
+    });
+    return '<div class="card rider-row p-3 flex items-center gap-3" data-rider="' + id + '">'
+      + '<div class="flex-1 min-w-0">'
+      + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(riderDisplayName(r)) + '</div>'
+      + '<div class="flex flex-wrap gap-1 mt-1">'
+      + backs.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
+      + yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
+      + '</div>'
+      + (horses.length ? '<div class="text-[12px] text-[#6B6A65] mt-1 truncate">' + escapeHtml(horses.join(' · ')) + '</div>' : '')
+      + '</div>'
+      + '<button type="button" class="details-btn" onclick="openRiderDetails(' + id + ')">Details</button>'
+      + '</div>';
+  }).join('');
+}
+
+async function loadStewardsRiders(force) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  if (stewards.eventNo !== eventNo) {
+    stewards.eventNo = eventNo;
+    stewards.riders = [];
+    stewards.loadedAt = '';
+    const cached = loadCachedRiders(eventNo);
+    if (cached) { stewards.riders = cached.riders; stewards.loadedAt = cached.loadedAt || ''; stewards.fromCache = true; }
+  }
+  if (stewards.loading) return;
+  stewards.loading = true;
+  stewards.error = '';
+  renderRiderList();
+  try {
+    const res = await apiFetch('/api/stewards/riders?eventNo=' + encodeURIComponent(eventNo));
+    if (entityId(state.session && state.session.eventNo) !== eventNo) return;   // event changed meanwhile
+    stewards.riders = Array.isArray(res && res.riders) ? res.riders : [];
+    stewards.loadedAt = (res && res.loadedAt) || new Date().toISOString();
+    stewards.fromCache = false;
+    saveCachedRiders(eventNo, stewards.riders, stewards.loadedAt);
+  } catch (e) {
+    console.warn('[Stewards] riders load failed', e);
+    if (e && e.status === 403) {
+      stewards.error = (e.data && e.data.message) || 'You are not a steward on this event.';
+      stewards.riders = [];
+    } else {
+      stewards.error = stewards.riders.length
+        ? 'No signal: showing the list saved on this phone.'
+        : 'Could not load the riders: ' + ((e && e.message) || e) + '. Tap Refresh to try again.';
+    }
+  } finally {
+    stewards.loading = false;
+    renderRiderList();
+  }
+}
+window.refreshStewardsRiders = function () { return loadStewardsRiders(true); };
+
+/** Home -> Stewards: the riders at the event. */
 window.openStewards = function () {
   if (!hasEntityId(state.session && state.session.eventNo)) return;
   const label = document.getElementById('stewards-event-label');
   if (label) label.textContent = state.session.eventDesc || ('Event #' + state.session.eventNo);
   showScreen('stewards');
+  window._stewardsNoFocus = true;
+  try { window.setStewardsSearchMode(stewards.mode || 'surname'); } finally { window._stewardsNoFocus = false; }
   try {
     if (!window._fromPopState) history.pushState({ screen: 'stewards', ts: Date.now() }, '', screenHistoryUrl('stewards'));
   } catch (_) {}
+  loadStewardsRiders();
 };
 
 window.closeStewards = function () {
   showScreen('home');
   renderHome();
+};
+
+/** Rider details: still to be developed. For now the screen shows who was picked. */
+window.openRiderDetails = function (riderAutoID) {
+  const id = entityId(riderAutoID);
+  const r = stewards.riders.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id);
+  if (!r) return;
+  stewards.selectedRiderAutoID = id;
+  const nameEl = document.getElementById('rider-name');
+  if (nameEl) nameEl.textContent = [riderFirstName(r), riderSurname(r)].filter(Boolean).join(' ') || riderDisplayName(r);
+  const sub = document.getElementById('rider-sub');
+  if (sub) {
+    const backs = riderBackNos(r).map(b => '#' + b);
+    const yards = riderYardNos(r).map(y => 'Yard ' + y);
+    sub.textContent = backs.concat(yards).join(' · ');
+  }
+  showScreen('rider');
+  try {
+    if (!window._fromPopState) history.pushState({ screen: 'rider', ts: Date.now() }, '', screenHistoryUrl('rider'));
+  } catch (_) {}
+};
+
+window.closeRiderDetails = function () {
+  showScreen('stewards');
+  renderRiderList();
 };
 
 // --------------- Settings / sign-in ---------------
@@ -1576,6 +1812,8 @@ window.updateRiderPushStatus = async function () {
 
 
 function getStewardsScreen() {
+  const rd = document.getElementById('screen-rider');
+  if (rd && !rd.classList.contains('hidden')) return 'rider';
   const st = document.getElementById('screen-stewards');
   if (st && !st.classList.contains('hidden')) return 'stewards';
   return 'home';
@@ -1594,6 +1832,7 @@ function isOverlayVisible(el) {
 
 function screenHistoryUrl(screen) {
   if (screen === 'stewards') return location.pathname + '#stewards';
+  if (screen === 'rider') return location.pathname + '#rider';
   return location.pathname;
 }
 
@@ -1735,7 +1974,9 @@ function closeTopOverlayIfOpen() {
 function navigateAppBack() {
   window._fromPopState = true;
   try {
-    if (getStewardsScreen() === 'stewards') window.closeStewards();
+    const sc = getStewardsScreen();
+    if (sc === 'rider') window.closeRiderDetails();
+    else if (sc === 'stewards') window.closeStewards();
   } catch (e) {
     console.warn('[Stewards] navigateAppBack', e);
   }
@@ -2029,3 +2270,4 @@ window.addEventListener('offline', () => {
 
 // For tests (jsdom) and the console.
 window.resolveEventAndLoad = resolveEventAndLoad;
+window.filterRiders = filterRiders;

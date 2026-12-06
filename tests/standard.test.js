@@ -26,6 +26,8 @@ async function boot(net, pre) {
     if (net.expired && auth === 'Bearer old-token') return resp(401, {});
     if (/event\/current/.test(u)) return resp(200, net.event || { eventNo: 0, testEventAllowed: false, message: 'none' });
     if (/version\.json/.test(u)) return resp(200, { build: 'x' });
+    if (/stewards\/riders/.test(u)) return net.ridersStatus ? resp(net.ridersStatus, { success: false, message: 'You are not a steward on this event.' })
+      : resp(200, { success: true, loadedAt: '2026-12-07T01:00:00Z', riders: net.riders || [] });
     return resp(200, { success: true });
   };
   w.alert = () => {}; w.confirm = () => true; w.scrollTo = () => {};
@@ -71,11 +73,66 @@ async function boot(net, pre) {
     check('listed: Stewards button shown', !hidden(w, 'home-role-buttons') && /Stewards/.test(w.document.getElementById('home-stewards-btn').textContent));
     check('listed: test event is labelled', /test event/i.test(w.document.getElementById('home-event-meta').textContent));
     w.openStewards();
+    await new Promise(r => setTimeout(r, 50));
     check('Stewards: screen opens, home hidden', !hidden(w, 'screen-stewards') && hidden(w, 'home-signed-in'));
-    check('Stewards: no content yet (placeholder only)', !!w.document.getElementById('stewards-empty'));
     check('Stewards: shows the event', /Multi-Discipline/.test(w.document.getElementById('stewards-event-label').textContent));
     w.closeStewards();
     check('Stewards: Home brings home back', hidden(w, 'screen-stewards') && !hidden(w, 'home-signed-in'));
+  }
+  // 2b. Rider list: alphabetical, three searches, Details button, saved for no signal, refused when not a steward.
+  {
+    const R = (id, first, last, backs, yards, horses) => ({ RiderAutoID: id, FirstName: first, LastName: last, BackNos: backs, YardNos: yards,
+      Entries: horses.map((h, i) => ({ BackNo: backs[i] || 0, HorseName: h })) });
+    const riders = [
+      R(-5, 'Zoe', 'Smith', [12], ['B4'], ['Dandy']),
+      R(7, 'Anna', "O'Brien", [101, 102], ['A10', 'A2'], ['Bolt', 'Comet']),
+      R(8, 'Bob', 'Adams', [3], [], ['Echo']),
+      R(9, 'Amy', 'smith', [45], ['A12'], ['Fizz'])
+    ];
+    const { w, calls, st } = await boot({ event: { eventNo: 2135888624, desc: 'Show' }, riders }, (w) => {
+      w.localStorage.setItem('STEWARDS_APP_TOKEN', 'tok-1');
+    });
+    st.session = { riderAutoID: 9, eventNo: 0 };
+    let q = quiet(); await w.resolveEventAndLoad(); w.openStewards(); await new Promise(r => setTimeout(r, 80)); q();
+    const rc = calls.find(c => /stewards\/riders/.test(c.u));
+    check('riders: loaded for the event with the token', rc && /eventNo=2135888624/.test(rc.u) && rc.auth === 'Bearer tok-1', rc && rc.u);
+    const names = () => [...w.document.querySelectorAll('#stewards-rider-list .rider-row .font-semibold')].map(e => e.textContent);
+    check('riders: alphabetical by surname, then first name', JSON.stringify(names()) === JSON.stringify(['Adams, Bob', "O'Brien, Anna", 'smith, Amy', 'Smith, Zoe']), names().join(' | '));
+    check('riders: count shown', /^4 riders/.test(w.document.getElementById('stewards-count').textContent));
+    check('riders: back no and yard chips shown', /#101/.test(w.document.getElementById('stewards-rider-list').textContent) && /Yard A2/.test(w.document.getElementById('stewards-rider-list').textContent));
+    check('riders: a Details button per rider', w.document.querySelectorAll('#stewards-rider-list .details-btn').length === 4);
+    const search = (mode, text) => { w.setStewardsSearchMode(mode); const i = w.document.getElementById('stewards-search'); i.value = text; w.onStewardsSearchInput(); return names(); };
+    check('search surname: starts with, any case', JSON.stringify(search('surname', 'SMI')) === JSON.stringify(['smith, Amy', 'Smith, Zoe']));
+    check('search surname: apostrophe ignored', JSON.stringify(search('surname', 'obr')) === JSON.stringify(["O'Brien, Anna"]));
+    check('search back no: exact number', JSON.stringify(search('backno', '12')) === JSON.stringify(['Smith, Zoe']));
+    check('search back no: second horse found', JSON.stringify(search('backno', '102')) === JSON.stringify(["O'Brien, Anna"]));
+    check('search back no: keyboard is numeric', w.document.getElementById('stewards-search').getAttribute('inputmode') === 'numeric');
+    check('search yard no: starts with, any case', JSON.stringify(search('yard', 'a1')) === JSON.stringify(["O'Brien, Anna", 'smith, Amy']));
+    check('search: no match says so', search('surname', 'zzz').length === 0 && /No rider matches/.test(w.document.getElementById('stewards-rider-list').textContent));
+    check('search: changing mode clears the box', (w.setStewardsSearchMode('surname'), w.document.getElementById('stewards-search').value === '' && names().length === 4));
+    check('search: count shows matches of total', (search('surname', 'smith'), /^2 of 4 riders/.test(w.document.getElementById('stewards-count').textContent)));
+    w.openRiderDetails(-5);
+    check('details: opens for the rider (negative id)', !hidden(w, 'screen-rider') && hidden(w, 'screen-stewards') && /Zoe Smith/.test(w.document.getElementById('rider-name').textContent));
+    check('details: still to be developed', /still to be developed/i.test(w.document.getElementById('rider-details-empty').textContent));
+    w.closeRiderDetails();
+    check('details: back returns to the list, search kept', !hidden(w, 'screen-stewards') && names().length === 2);
+    check('riders: list saved on the phone', JSON.parse(w.localStorage.getItem('stewards_riders_v1_2135888624')).riders.length === 4);
+  }
+  {
+    const { w, st } = await boot({ offline: true }, (w) => {
+      w.localStorage.setItem('stewards_riders_v1_77', JSON.stringify({ riders: [{ RiderAutoID: 1, FirstName: 'A', LastName: 'Saved', BackNos: [1], YardNos: [] }], loadedAt: '2026-12-07T01:00:00Z' }));
+    });
+    st.session = { riderAutoID: 9, eventNo: 77, eventDesc: 'Saturday Show' };
+    const q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
+    check('no signal: saved list shown', /Saved, A/.test(w.document.getElementById('stewards-rider-list').textContent));
+    check('no signal: says it is the saved list', /saved on this phone/.test(w.document.getElementById('stewards-status').textContent));
+  }
+  {
+    const { w, st } = await boot({ ridersStatus: 403 });
+    st.session = { riderAutoID: 9, eventNo: 5, eventDesc: 'Show' };
+    const q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
+    check('not a steward: message shown, no list', /not a steward/.test(w.document.getElementById('stewards-status').textContent)
+      && !w.document.querySelector('#stewards-rider-list .rider-row'));
   }
   // 3. Expired access token: refreshed once and the call retried.
   {

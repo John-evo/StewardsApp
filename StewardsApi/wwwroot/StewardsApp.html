@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <script>
   (function () {
-    var BUILD = '2026-11-30-std1';
+    var BUILD = '2026-12-07-riders1';
     window.STEWARDS_HTML_BUILD = BUILD;
     window.STEWARDS_PWA_FLAG = 'stewards_pwa_installed_v1';
     // Hide Install buttons before first paint when this is already the home-screen app.
@@ -83,6 +83,14 @@
     .role-btn { width: 100%; padding: 1.15rem 1rem; border: none; border-radius: 1.25rem; font-weight: 800; font-size: 1.15rem;
       color: #fff; background: #1E3A5F; box-shadow: 0 4px 14px rgba(30,58,95,.30); cursor: pointer; }
     .role-btn:active { transform: scale(0.985); }
+    .mode-btn { flex: 1; font-size: 13px; font-weight: 700; padding: 8px 6px; border-radius: 10px; background: #fff;
+      border: 1.5px solid rgba(28,27,24,.16); color: #1C1B18; cursor: pointer; }
+    .mode-btn.on { background: #1E3A5F; border-color: #1E3A5F; color: #fff; }
+    .chip { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+    .chip-back { background: #E6ECF4; color: #1E3A5F; }
+    .chip-yard { background: #FFF1E6; color: #C4540D; }
+    .details-btn { flex-shrink: 0; font-size: 13px; font-weight: 700; padding: 9px 14px; border-radius: 10px; background: #1E3A5F; color: #fff; border: 0; cursor: pointer; }
+    .details-btn:active { transform: scale(0.97); }
     .card { background: #fff; border: 1px solid rgba(28,27,24,.09); border-radius: 12px; box-shadow: 0 1px 2px rgba(28,27,24,.05); }
     /* Tailwind CDN: .flex can beat .hidden. Force hide so the home Install card/banner
        actually disappear when the app is already installed (Settings already knew). */
@@ -191,7 +199,7 @@
         </div>
       </div>
 
-      <!-- Stewards (no content yet) -->
+      <!-- Stewards: every rider at the event, alphabetical, with search -->
       <div id="screen-stewards" class="hidden flex-1 flex flex-col min-h-0">
         <div class="px-4 py-3 flex items-center justify-between flex-shrink-0"
              style="border-bottom:1px solid rgba(28,27,24,.10);">
@@ -205,9 +213,42 @@
             <div id="stewards-event-label" class="text-[11px] text-[#6B6A65] truncate max-w-[200px]"></div>
           </div>
         </div>
-        <div class="p-4">
-          <div id="stewards-empty" class="card p-4 text-sm text-[#6B6A65] leading-relaxed">
-            Nothing here yet. The stewards' tools will be added to this screen.
+        <div class="search-bar px-4 pt-3 pb-2 flex-shrink-0 space-y-2">
+          <div class="flex gap-2" role="group" aria-label="Search by">
+            <button type="button" class="mode-btn on" data-search-mode="surname" aria-pressed="true" onclick="setStewardsSearchMode('surname')">Surname</button>
+            <button type="button" class="mode-btn" data-search-mode="backno" aria-pressed="false" onclick="setStewardsSearchMode('backno')">Back No</button>
+            <button type="button" class="mode-btn" data-search-mode="yard" aria-pressed="false" onclick="setStewardsSearchMode('yard')">Yard No</button>
+          </div>
+          <div class="flex gap-2">
+            <input type="search" id="stewards-search" oninput="onStewardsSearchInput()" placeholder="Type a surname"
+                   autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text"
+                   class="flex-1 min-w-0 border border-[rgba(28,27,24,.18)] rounded-xl px-3 py-2.5 text-base bg-white focus:outline-none focus:border-[#1E3A5F]" />
+            <button type="button" onclick="clearStewardsSearch()" class="tt-title-btn" style="height:auto;">Clear</button>
+            <button type="button" onclick="refreshStewardsRiders()" class="tt-title-btn" style="height:auto;">Refresh</button>
+          </div>
+          <div id="stewards-count" class="text-[11px] text-[#6B6A65]"></div>
+          <div id="stewards-status" class="hidden text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></div>
+        </div>
+        <div id="stewards-rider-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
+      </div>
+
+      <!-- Rider details (still to be developed) -->
+      <div id="screen-rider" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="px-4 py-3 flex items-center justify-between flex-shrink-0"
+             style="border-bottom:1px solid rgba(28,27,24,.10);">
+          <button type="button" onclick="closeRiderDetails()"
+                  class="text-base flex items-center gap-1 font-semibold text-[#1E3A5F] py-1">
+            <span aria-hidden="true">‹</span> Riders
+          </button>
+          <div class="font-bold text-[#1C1B18] text-sm">Rider details</div>
+        </div>
+        <div class="p-4 space-y-3">
+          <div class="card p-4">
+            <div id="rider-name" class="playfair text-lg text-[#1C1B18]"></div>
+            <div id="rider-sub" class="text-[12px] text-[#6B6A65] mt-1"></div>
+          </div>
+          <div id="rider-details-empty" class="card p-4 text-sm text-[#6B6A65] leading-relaxed">
+            Rider details are still to be developed.
           </div>
         </div>
       </div>
@@ -328,7 +369,7 @@
   -->
   <script>
   (function () {
-    var FALLBACK = '2026-11-30-std1';
+    var FALLBACK = '2026-12-07-riders1';
     // This page's own version: app.js reloads the page once if it does not match (evo-update.js).
     window.__EVO_PAGE_VERSION = FALLBACK;
     function appBase() {

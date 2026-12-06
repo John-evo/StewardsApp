@@ -154,23 +154,55 @@
         <div style="font-weight:800;font-size:15px;">Contents</div>
         <ul class="toc">
           <li class="grp normal">Part 1 · Normal operation</li>
-          <li><a href="#stewards-n1"><span class="num">1</span>Open the Stewards screen</a></li>
+          <li><a href="#stewards-n1"><span class="num">1</span>The rider list</a></li>
+          <li><a href="#stewards-n2"><span class="num">2</span>Find a rider</a></li>
+          <li><a href="#stewards-n3"><span class="num">3</span>Rider details</a></li>
           <li class="grp exc">Part 2 · Exceptions</li>
-          <li><a href="#stewards-xa"><span class="letter">A</span>No Stewards button</a></li>
+          <li><a href="#stewards-xa"><span class="letter">A</span>A rider is missing from the list</a></li>
+          <li><a href="#stewards-xb"><span class="letter">B</span>No signal</a></li>
+          <li><a href="#stewards-xc"><span class="letter">C</span>"You are not a steward on this event"</a></li>
+          <li><a href="#stewards-xd"><span class="letter">D</span>No yard number shown</a></li>
         </ul>
       </div>
     </div>
-    <div class="part normal" id="stewards-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>The stewards' tools will be added here.</p></div>
+    <div class="part normal" id="stewards-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>Finding a rider at the event.</p></div>
     <div class="sec">
-      <h3 id="stewards-n1"><span class="num">1</span>Open the Stewards screen</h3>
-      <p>From Home tap <span class="kbd g">Stewards</span>. The screen is empty for now; its tools come in later versions. <span class="kbd">‹ Home</span> goes back.</p>
+      <h3 id="stewards-n1"><span class="num">1</span>The rider list</h3>
+      <p>From Home tap <span class="kbd g">Stewards</span>. Every rider entered at the event is listed by surname, A to Z. Each row shows their back numbers (<span class="kbd">#12</span>), yard numbers and horses. The count at the top says how many riders there are and when the list was last updated.</p>
+      <h3 id="stewards-n2"><span class="num">2</span>Find a rider</h3>
+      <ol>
+        <li>Pick what you are searching by: <span class="kbd">Surname</span>, <span class="kbd">Back No</span> or <span class="kbd">Yard No</span>.</li>
+        <li>Type in the box. <strong>Surname</strong> and <strong>Yard No</strong> show everyone whose surname or yard starts with what you typed; <strong>Back No</strong> shows the rider with that exact number.</li>
+        <li><span class="kbd">Clear</span> shows everyone again. <span class="kbd">Refresh</span> reloads the list from the office.</li>
+      </ol>
+      <h3 id="stewards-n3"><span class="num">3</span>Rider details</h3>
+      <p>Tap <span class="kbd g">Details</span> on a rider. The details screen is still being built; <span class="kbd">‹ Riders</span> goes back to the list.</p>
     </div>
     <div class="part exc" id="stewards-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
     <div class="sec">
       <div class="exc-card" id="stewards-xa">
-        <h3><span class="letter">A</span>No Stewards button</h3>
-        <div class="when"><strong>When:</strong> Home shows no Stewards button.</div>
-        <p>The button only shows once an event is open. See Home help, exception A.</p>
+        <h3><span class="letter">A</span>A rider is missing from the list</h3>
+        <div class="when"><strong>When:</strong> you cannot find a rider you know is here.</div>
+        <ul>
+          <li>Scratched riders are not listed. Check with the secretary.</li>
+          <li>A late entry may not be on the list yet: tap <span class="kbd">Refresh</span>.</li>
+          <li>Try another search: a double-barrelled surname may be typed differently, so search by back number instead.</li>
+        </ul>
+      </div>
+      <div class="exc-card" id="stewards-xb">
+        <h3><span class="letter">B</span>No signal</h3>
+        <div class="when"><strong>When:</strong> the list says it is showing the list saved on this phone.</div>
+        <p>You can still search the last list this phone loaded. Tap <span class="kbd">Refresh</span> once you have signal again.</p>
+      </div>
+      <div class="exc-card" id="stewards-xc">
+        <h3><span class="letter">C</span>"You are not a steward on this event"</h3>
+        <div class="when"><strong>When:</strong> the list does not load and shows this message.</div>
+        <p>The secretary has not listed you as a steward for this event. Ask them to add you, then tap <span class="kbd">Refresh</span>.</p>
+      </div>
+      <div class="exc-card" id="stewards-xd">
+        <h3><span class="letter">D</span>No yard number shown</h3>
+        <div class="when"><strong>When:</strong> a rider has no "Yard" label.</div>
+        <p>No yard is booked for that rider or their horse at this event. Search by surname or back number instead, or ask the yarding convenor.</p>
       </div>
     </div>
     <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
