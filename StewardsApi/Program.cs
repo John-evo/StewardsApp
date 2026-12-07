@@ -349,6 +349,17 @@ try
         return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, riders });
     }).RequireAuthorization();
 
+    // Stewards Timetables option: every timetable at the event (all phases), with the riders and horses in each.
+    app.MapGet("/api/stewards/timetables", async (HttpContext http, int eventNo) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenStewards))
+            return Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
+        var timetables = await StewardsTimetables.LoadAsync(conn, eventNo);
+        return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, timetables });
+    }).RequireAuthorization();
+
     // ==================== PUSH ====================
     app.MapEvoPush(pushService);
 

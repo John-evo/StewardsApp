@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <script>
   (function () {
-    var BUILD = '2026-12-07-riders1';
+    var BUILD = '2026-12-07-tt1';
     window.STEWARDS_HTML_BUILD = BUILD;
     window.STEWARDS_PWA_FLAG = 'stewards_pwa_installed_v1';
     // Hide Install buttons before first paint when this is already the home-screen app.
@@ -91,6 +91,17 @@
     .chip-yard { background: #FFF1E6; color: #C4540D; }
     .details-btn { flex-shrink: 0; font-size: 13px; font-weight: 700; padding: 9px 14px; border-radius: 10px; background: #1E3A5F; color: #fff; border: 0; cursor: pointer; }
     .details-btn:active { transform: scale(0.97); }
+    .view-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: #ECEAE4; }
+    .view-tab { flex: 1; font-size: 14px; font-weight: 700; padding: 8px 6px; border-radius: 9px; background: transparent; color: #4A4943; border: 0; }
+    .view-tab.on { background: #fff; color: #1E3A5F; box-shadow: 0 1px 2px rgba(28,27,24,.12); }
+    .ring-chip { font-size: 12px; font-weight: 700; padding: 5px 11px; border-radius: 99px; border: 1px solid rgba(30,58,95,.35); background: #fff; color: #1E3A5F; white-space: nowrap; }
+    .ring-chip.on { background: #1E3A5F; border-color: #1E3A5F; color: #fff; }
+    .ring-hdr { font-size: 11px; font-weight: 800; color: #1E3A5F; text-transform: uppercase; letter-spacing: .04em; padding: 8px 0 2px; }
+    .tt-row { cursor: pointer; }
+    .tt-row:active { background: #F6F5F1; }
+    .chip-phase { background: #EEF5EF; color: #146C4E; }
+    .chip-rideronly { background: #F3E8FF; color: #6B21A8; }
+    .bn-badge { flex-shrink: 0; min-width: 44px; text-align: center; font-weight: 800; font-size: 15px; color: #1E3A5F; background: #E6ECF4; border-radius: 10px; padding: 6px 4px; font-variant-numeric: tabular-nums; }
     .card { background: #fff; border: 1px solid rgba(28,27,24,.09); border-radius: 12px; box-shadow: 0 1px 2px rgba(28,27,24,.05); }
     /* Tailwind CDN: .flex can beat .hidden. Force hide so the home Install card/banner
        actually disappear when the app is already installed (Settings already knew). */
@@ -213,6 +224,13 @@
             <div id="stewards-event-label" class="text-[11px] text-[#6B6A65] truncate max-w-[200px]"></div>
           </div>
         </div>
+        <div class="px-4 pt-3 flex-shrink-0">
+          <div class="view-tabs" role="tablist" aria-label="Show">
+            <button type="button" class="view-tab on" data-stewards-view="riders" aria-selected="true" onclick="setStewardsView('riders')">All riders</button>
+            <button type="button" class="view-tab" data-stewards-view="timetables" aria-selected="false" onclick="setStewardsView('timetables')">Timetables</button>
+          </div>
+        </div>
+        <div id="stewards-riders-view" class="flex-1 flex flex-col min-h-0">
         <div class="search-bar px-4 pt-3 pb-2 flex-shrink-0 space-y-2">
           <div class="flex gap-2" role="group" aria-label="Search by">
             <button type="button" class="mode-btn on" data-search-mode="surname" aria-pressed="true" onclick="setStewardsSearchMode('surname')">Surname</button>
@@ -230,6 +248,46 @@
           <div id="stewards-status" class="hidden text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></div>
         </div>
         <div id="stewards-rider-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
+        </div>
+        <!-- Timetables: every timetable at the event (all phases), day and ring filters like the SJ app -->
+        <div id="stewards-tt-view" class="hidden flex-1 flex flex-col min-h-0">
+          <div class="px-4 pt-3 pb-2 flex-shrink-0 space-y-2">
+            <div id="tt-day-row" class="hidden flex items-center gap-1.5 flex-wrap">
+              <button type="button" id="tt-day-all" onclick="setTtDayFilter(null)" class="ring-chip">All Days</button>
+              <span id="tt-day-chips" style="display:contents"></span>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" id="tt-ring-all" onclick="setTtRingFilter(null)" class="ring-chip">All Rings</button>
+              <span id="tt-ring-chips" style="display:contents"></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <div id="tt-count" class="flex-1 text-[11px] text-[#6B6A65]"></div>
+              <button type="button" onclick="refreshStewardsTimetables()" class="tt-title-btn" style="height:auto;">Refresh</button>
+            </div>
+            <div id="tt-status" class="hidden text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></div>
+          </div>
+          <div id="stewards-tt-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- One timetable: the riders and horses in it -->
+      <div id="screen-class" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="px-4 py-3 flex items-center justify-between flex-shrink-0"
+             style="border-bottom:1px solid rgba(28,27,24,.10);">
+          <button type="button" onclick="closeTimetable()"
+                  class="text-base flex items-center gap-1 font-semibold text-[#1E3A5F] py-1">
+            <span aria-hidden="true">‹</span> Timetables
+          </button>
+          <div class="font-bold text-[#1C1B18] text-sm">Class</div>
+        </div>
+        <div class="px-4 pt-3 pb-2 flex-shrink-0">
+          <div class="card p-3">
+            <div id="class-name" class="font-bold text-[15px] text-[#1C1B18] leading-snug"></div>
+            <div id="class-sub" class="text-[12px] text-[#6B6A65] mt-0.5"></div>
+            <div id="class-count" class="text-[12px] text-[#1E3A5F] font-semibold mt-1"></div>
+          </div>
+        </div>
+        <div id="class-entry-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
       </div>
 
       <!-- Rider details (still to be developed) -->
@@ -238,7 +296,7 @@
              style="border-bottom:1px solid rgba(28,27,24,.10);">
           <button type="button" onclick="closeRiderDetails()"
                   class="text-base flex items-center gap-1 font-semibold text-[#1E3A5F] py-1">
-            <span aria-hidden="true">‹</span> Riders
+            <span aria-hidden="true">‹</span> <span id="rider-back-label">Riders</span>
           </button>
           <div class="font-bold text-[#1C1B18] text-sm">Rider details</div>
         </div>
@@ -369,7 +427,7 @@
   -->
   <script>
   (function () {
-    var FALLBACK = '2026-12-07-riders1';
+    var FALLBACK = '2026-12-07-tt1';
     // This page's own version: app.js reloads the page once if it does not match (evo-update.js).
     window.__EVO_PAGE_VERSION = FALLBACK;
     function appBase() {
