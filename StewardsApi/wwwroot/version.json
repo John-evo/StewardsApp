@@ -1,6 +1,6 @@
 {
-  "build": "2026-12-07-riders1",
-  "version": "2026-12-07-riders1",
+  "build": "2026-12-07-tt1",
+  "version": "2026-12-07-tt1",
   "app": "EvoStewards",
-  "notes": "Stewards screen: every rider at the event (not scratched), alphabetical by surname, with back numbers, yard numbers and horses. Search by Surname, Back No or Yard No. Each rider has a Details button (the details screen is still to be developed). The list is kept on the phone so it shows with no signal; Refresh reloads it. Earlier: 2026-11-30-std1 first version."
+  "notes": "Stewards screen has two options. All riders: every rider at the event, alphabetical, search by Surname, Back No or Yard No, Details button (details still to be developed). Timetables: every timetable at the event (all phases) with day and ring filters like the SJ app; tap one to see the riders and horses in it. Classes with no horses (exhibition / rider-only) show riders only. Both lists are kept on the phone for no signal. Earlier: 2026-12-07-riders1 rider list, 2026-11-30-std1 first version."
 }

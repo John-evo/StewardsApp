@@ -3,13 +3,14 @@
 // Built like the other Evo apps: shared sign-in (evo-auth.js) with session tokens, shared current event
 // (/api/event/current, NZ date window, test event from tblApps), shared update code and service worker
 // (evo-update.js, evo-sw.js), store-app helpers (evo-native.js), per-screen help (training/Stewards_Help.html).
-// Screens: Stewards (riders at the event, search by back no / yard no / surname; rider details to come). Medics and yarding later.
+// Screens: Stewards (All riders: search by back no / yard no / surname; Timetables: every timetable with day and ring
+// filters, tap one for its riders and horses; rider details to come). Medics and yarding later.
 // ============================================================
 
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-07-riders1';
+const APP_VERSION = '2026-12-07-tt1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -433,7 +434,7 @@ function renderHome() {
   if (!hasRiderId(getSessionRiderAutoID())) {
     if (signedOut) signedOut.classList.remove('hidden');
     if (signedIn) signedIn.classList.add('hidden');
-    ['screen-stewards', 'screen-rider'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+    ['screen-stewards', 'screen-class', 'screen-rider'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
     if (headerEvent) headerEvent.textContent = 'Not signed in';
     try { updatePwaInstallUi(); } catch (_) {}
     updateNoEventPoll();
@@ -477,8 +478,10 @@ function showScreen(name) {
   const home = document.getElementById('home-signed-in');
   const st = document.getElementById('screen-stewards');
   const rd = document.getElementById('screen-rider');
+  const cl = document.getElementById('screen-class');
   if (home) home.classList.toggle('hidden', name !== 'home');
   if (st) st.classList.toggle('hidden', name !== 'stewards');
+  if (cl) cl.classList.toggle('hidden', name !== 'class');
   if (rd) rd.classList.toggle('hidden', name !== 'rider');
   try { window.scrollTo(0, 0); } catch (_) {}
 }
@@ -701,7 +704,9 @@ window.openStewards = function () {
   try {
     if (!window._fromPopState) history.pushState({ screen: 'stewards', ts: Date.now() }, '', screenHistoryUrl('stewards'));
   } catch (_) {}
+  applyStewardsView();
   loadStewardsRiders();
+  if (stewards.view === 'timetables') loadStewardsTimetables();
 };
 
 window.closeStewards = function () {
@@ -710,10 +715,13 @@ window.closeStewards = function () {
 };
 
 /** Rider details: still to be developed. For now the screen shows who was picked. */
-window.openRiderDetails = function (riderAutoID) {
+window.openRiderDetails = function (riderAutoID, from, fallback) {
   const id = entityId(riderAutoID);
-  const r = stewards.riders.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id);
+  const r = stewards.riders.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id) || fallback;
   if (!r) return;
+  stewards.detailsFrom = from === 'class' ? 'class' : 'stewards';
+  const backLabel = document.getElementById('rider-back-label');
+  if (backLabel) backLabel.textContent = stewards.detailsFrom === 'class' ? 'Class' : 'Riders';
   stewards.selectedRiderAutoID = id;
   const nameEl = document.getElementById('rider-name');
   if (nameEl) nameEl.textContent = [riderFirstName(r), riderSurname(r)].filter(Boolean).join(' ') || riderDisplayName(r);
@@ -730,8 +738,378 @@ window.openRiderDetails = function (riderAutoID) {
 };
 
 window.closeRiderDetails = function () {
+  if (stewards.detailsFrom === 'class' && ttState.selectedId) {
+    stewards.detailsFrom = 'stewards';
+    showScreen('class');
+    renderClassScreen();
+    return;
+  }
   showScreen('stewards');
   renderRiderList();
+};
+
+// --------------- Stewards: Timetables ---------------
+// GET /api/stewards/timetables?eventNo= : every timetable at the event (all phases), ring order then day and start time,
+// each with its unscratched entries (back no, rider, horse, yard nos). Entries with no horse (exhibition / rider-only
+// classes) come with HorseAutoID 0. Kept on the phone per event like the rider list.
+
+const TTS_CACHE_KEY = 'stewards_tts_v1_';
+const VIEW_KEY = 'stewards_view_v1';
+const TT_RING_KEY = 'stewards_tt_ring_v1';
+const ttState = { eventNo: 0, timetables: [], loadedAt: '', loading: false, error: '', fromCache: false,
+  dayFilter: null, dayFilterSet: false, ringFilter: null, selectedId: 0 };
+try { stewards.view = localStorage.getItem(VIEW_KEY) === 'timetables' ? 'timetables' : 'riders'; } catch (_) { stewards.view = 'riders'; }
+try { ttState.ringFilter = localStorage.getItem(TT_RING_KEY) || null; } catch (_) {}
+
+function ttsCacheKey(eventNo) { return TTS_CACHE_KEY + eventNo; }
+
+function loadCachedTimetables(eventNo) {
+  try {
+    const raw = localStorage.getItem(ttsCacheKey(eventNo));
+    const p = raw ? JSON.parse(raw) : null;
+    if (p && Array.isArray(p.timetables)) return p;
+  } catch (_) {}
+  return null;
+}
+
+function saveCachedTimetables(eventNo, timetables, loadedAt) {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(TTS_CACHE_KEY) === 0 && k !== ttsCacheKey(eventNo)) localStorage.removeItem(k);
+    }
+    localStorage.setItem(ttsCacheKey(eventNo), JSON.stringify({ timetables, loadedAt }));
+  } catch (e) { console.warn('[Stewards] timetables not cached', e); }
+}
+
+const ttField = (t, name) => t ? (t[name] ?? t[name.charAt(0).toLowerCase() + name.slice(1)]) : undefined;
+function ttId(t) { return entityId(ttField(t, 'TimeTableID')); }
+function ttRing(t) { return String(ttField(t, 'RingName') || '').trim() || 'No ring'; }
+function ttEntries(t) { return ttField(t, 'Entries') || []; }
+/** Days this timetable runs (Day1, plus Day2 when different), as yyyy-mm-dd. */
+function ttDayKeys(t) {
+  const keys = [];
+  const d1 = String(ttField(t, 'Day1Key') || '').slice(0, 10);
+  const d2 = String(ttField(t, 'Day2Key') || '').slice(0, 10);
+  if (d1) keys.push(d1);
+  if (d2 && d2 !== d1) keys.push(d2);
+  return keys;
+}
+
+function formatDayKey(key, withDate) {
+  if (!key) return '';
+  try {
+    const d = new Date(key + 'T12:00:00');
+    if (isNaN(d.getTime())) return key;
+    const wd = d.toLocaleDateString('en-NZ', { weekday: 'short' });
+    return withDate ? wd + ' ' + d.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' }) : wd;
+  } catch (_) { return key; }
+}
+
+/** Today in New Zealand as yyyy-mm-dd (event days are NZ dates). */
+function nzTodayKey() {
+  try {
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Auckland', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return p;
+  } catch (_) {}
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function ttDistinctDays(tts) {
+  const set = new Set();
+  (tts || []).forEach(t => ttDayKeys(t).forEach(k => set.add(k)));
+  return Array.from(set).sort();
+}
+
+function ttDistinctRings(tts, dayKey) {
+  const map = new Map();
+  (tts || []).filter(t => !dayKey || ttDayKeys(t).includes(dayKey)).forEach(t => {
+    const name = ttRing(t);
+    const order = Number(ttField(t, 'ArenaOrder') ?? 999);
+    if (!map.has(name) || order < map.get(name)) map.set(name, order);
+  });
+  return Array.from(map.entries()).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(e => e[0]);
+}
+
+/** Timetables after the day and ring filters, in ring order then day and start time (server order kept). */
+function filterTimetables(tts, dayKey, ringName) {
+  return (tts || []).filter(t => (!dayKey || ttDayKeys(t).includes(dayKey)) && (!ringName || ttRing(t) === ringName));
+}
+
+window.setStewardsView = function (view) {
+  stewards.view = view === 'timetables' ? 'timetables' : 'riders';
+  try { localStorage.setItem(VIEW_KEY, stewards.view); } catch (_) {}
+  applyStewardsView();
+  if (stewards.view === 'timetables') loadStewardsTimetables();
+};
+
+function applyStewardsView() {
+  const tt = stewards.view === 'timetables';
+  const rv = document.getElementById('stewards-riders-view');
+  const tv = document.getElementById('stewards-tt-view');
+  if (rv) rv.classList.toggle('hidden', tt);
+  if (tv) tv.classList.toggle('hidden', !tt);
+  document.querySelectorAll('[data-stewards-view]').forEach(b => {
+    const on = b.getAttribute('data-stewards-view') === stewards.view;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (tt) renderTimetableList(); else renderRiderList();
+}
+
+window.setTtDayFilter = function (dayKey) {
+  ttState.dayFilter = dayKey || null;
+  ttState.dayFilterSet = true;
+  renderTimetableList();
+};
+
+window.setTtRingFilter = function (ringName) {
+  ttState.ringFilter = ringName || null;
+  try {
+    if (ttState.ringFilter) localStorage.setItem(TT_RING_KEY, ttState.ringFilter);
+    else localStorage.removeItem(TT_RING_KEY);
+  } catch (_) {}
+  renderTimetableList();
+};
+
+function chipButton(label, on, onclick, title) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'ring-chip' + (on ? ' on' : '');
+  b.textContent = label;
+  if (title) b.title = title;
+  b.onclick = onclick;
+  return b;
+}
+
+function ttEntryCount(t) { return ttEntries(t).length; }
+
+function ttWhenLine(t, withDay) {
+  const days = ttDayKeys(t);
+  const start = String(ttField(t, 'StartTime') || '').trim();
+  const parts = [];
+  if (withDay && days.length) parts.push(days.map(k => formatDayKey(k, true)).join(' & '));
+  if (start) parts.push(start);
+  return parts.join(' · ');
+}
+
+function renderTimetableList() {
+  const listEl = document.getElementById('stewards-tt-list');
+  if (!listEl) return;
+  const tts = ttState.timetables || [];
+
+  // Days: only when the event has 2+ days. First time in, pick today when the event runs today.
+  const days = ttDistinctDays(tts);
+  if (!ttState.dayFilterSet && days.length > 1) {
+    const today = nzTodayKey();
+    ttState.dayFilter = days.includes(today) ? today : null;
+  }
+  if (ttState.dayFilter && !days.includes(ttState.dayFilter)) ttState.dayFilter = null;
+  const dayRow = document.getElementById('tt-day-row');
+  const dayHost = document.getElementById('tt-day-chips');
+  if (dayRow) dayRow.classList.toggle('hidden', days.length < 2);
+  if (dayHost) {
+    dayHost.innerHTML = '';
+    const short = days.map(k => formatDayKey(k, false));
+    const shortOk = short.every(Boolean) && new Set(short).size === short.length;
+    days.forEach((k, i) => dayHost.appendChild(chipButton(shortOk ? short[i] : formatDayKey(k, true), ttState.dayFilter === k,
+      () => window.setTtDayFilter(k), formatDayKey(k, true))));
+  }
+  const dayAll = document.getElementById('tt-day-all');
+  if (dayAll) dayAll.classList.toggle('on', !ttState.dayFilter);
+
+  // Rings on the chosen day. A remembered ring that is not on this day falls back to All Rings.
+  const rings = ttDistinctRings(tts, ttState.dayFilter);
+  const ring = ttState.ringFilter && rings.includes(ttState.ringFilter) ? ttState.ringFilter : null;
+  const ringHost = document.getElementById('tt-ring-chips');
+  if (ringHost) {
+    ringHost.innerHTML = '';
+    rings.forEach(r => ringHost.appendChild(chipButton(r, ring === r, () => window.setTtRingFilter(r))));
+  }
+  const ringAll = document.getElementById('tt-ring-all');
+  if (ringAll) ringAll.classList.toggle('on', !ring);
+
+  const statusEl = document.getElementById('tt-status');
+  if (statusEl) {
+    let msg = '';
+    if (ttState.loading && !tts.length) msg = 'Loading timetables…';
+    else if (ttState.error) msg = ttState.error;
+    statusEl.textContent = msg;
+    statusEl.classList.toggle('hidden', !msg);
+  }
+
+  const shown = filterTimetables(tts, ttState.dayFilter, ring);
+  const countEl = document.getElementById('tt-count');
+  if (countEl) {
+    const when = formatLoadedAt(ttState.loadedAt);
+    countEl.textContent = (shown.length === tts.length ? tts.length : shown.length + ' of ' + tts.length)
+      + ' timetable' + (tts.length === 1 ? '' : 's')
+      + (when ? ' · updated ' + when + (ttState.fromCache ? ' (saved on phone)' : '') : '');
+  }
+
+  if (!shown.length) {
+    listEl.innerHTML = ttState.loading || !ttState.loadedAt && !tts.length ? '' :
+      '<div class="card p-4 text-sm text-[#6B6A65]">' + (tts.length
+        ? 'No timetables for this day and ring. Tap All Days or All Rings to see more.'
+        : 'There are no timetables for this event yet.') + '</div>';
+    return;
+  }
+
+  const multiDay = days.length > 1 && !ttState.dayFilter;
+  let lastRing = null;
+  const html = [];
+  shown.forEach(t => {
+    const r = ttRing(t);
+    if (r !== lastRing) { lastRing = r; html.push('<div class="ring-hdr">' + escapeHtml(r) + '</div>'); }
+    const phase = String(ttField(t, 'PhaseDesc') || '').trim();
+    const riderOnly = !!ttField(t, 'RiderOnly');
+    const n = ttEntryCount(t);
+    html.push('<div class="card tt-row p-3 flex items-center gap-3" data-tt="' + ttId(t) + '" onclick="openTimetable(' + ttId(t) + ')">'
+      + '<div class="flex-1 min-w-0">'
+      + '<div class="font-semibold text-[14px] text-[#1C1B18] leading-snug">' + escapeHtml(String(ttField(t, 'ClassDesc') || '')) + '</div>'
+      + '<div class="flex flex-wrap items-center gap-1 mt-1">'
+      + (ttWhenLine(t, multiDay) ? '<span class="text-[12px] text-[#6B6A65] mr-1">' + escapeHtml(ttWhenLine(t, multiDay)) + '</span>' : '')
+      + (phase ? '<span class="chip chip-phase">' + escapeHtml(phase) + '</span>' : '')
+      + (riderOnly ? '<span class="chip chip-rideronly">No horses</span>' : '')
+      + '</div></div>'
+      + '<div class="text-right flex-shrink-0" title="Entries"><div class="font-bold text-[15px] text-[#1E3A5F] tabular-nums">' + n + '</div>'
+      + '<div class="text-[10px] text-[#6B6A65]">' + (n === 1 ? 'entry' : 'entries') + '</div></div>'
+      + '</div>');
+  });
+  listEl.innerHTML = html.join('');
+}
+
+async function loadStewardsTimetables(force) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  if (ttState.eventNo !== eventNo) {
+    ttState.eventNo = eventNo;
+    ttState.timetables = [];
+    ttState.loadedAt = '';
+    ttState.dayFilterSet = false;
+    const cached = loadCachedTimetables(eventNo);
+    if (cached) { ttState.timetables = cached.timetables; ttState.loadedAt = cached.loadedAt || ''; ttState.fromCache = true; }
+  }
+  if (ttState.loading) return;
+  ttState.loading = true;
+  ttState.error = '';
+  renderTimetableList();
+  try {
+    const res = await apiFetch('/api/stewards/timetables?eventNo=' + encodeURIComponent(eventNo));
+    if (entityId(state.session && state.session.eventNo) !== eventNo) return;
+    ttState.timetables = Array.isArray(res && res.timetables) ? res.timetables : [];
+    ttState.loadedAt = (res && res.loadedAt) || new Date().toISOString();
+    ttState.fromCache = false;
+    saveCachedTimetables(eventNo, ttState.timetables, ttState.loadedAt);
+  } catch (e) {
+    console.warn('[Stewards] timetables load failed', e);
+    if (e && e.status === 403) {
+      ttState.error = (e.data && e.data.message) || 'You are not a steward on this event.';
+      ttState.timetables = [];
+    } else {
+      ttState.error = ttState.timetables.length
+        ? 'No signal: showing the timetables saved on this phone.'
+        : 'Could not load the timetables: ' + ((e && e.message) || e) + '. Tap Refresh to try again.';
+    }
+  } finally {
+    ttState.loading = false;
+    renderTimetableList();
+    if (getStewardsScreen() === 'class') renderClassScreen();
+  }
+}
+window.refreshStewardsTimetables = function () { return loadStewardsTimetables(true); };
+
+function entryRiderName(e) {
+  const f = String(ttField(e, 'FirstName') || '').trim();
+  const l = String(ttField(e, 'LastName') || '').trim();
+  return [f, l].filter(Boolean).join(' ');
+}
+
+/** A class's entries by back number (none last), then surname and first name. */
+function sortedClassEntries(t) {
+  return ttEntries(t).slice().sort((a, b) => {
+    const ba = Number(ttField(a, 'BackNo') || 0), bb = Number(ttField(b, 'BackNo') || 0);
+    if ((ba === 0) !== (bb === 0)) return ba === 0 ? 1 : -1;
+    if (ba !== bb) return ba - bb;
+    const c = String(ttField(a, 'LastName') || '').localeCompare(String(ttField(b, 'LastName') || ''), 'en', { sensitivity: 'base' });
+    return c || String(ttField(a, 'FirstName') || '').localeCompare(String(ttField(b, 'FirstName') || ''), 'en', { sensitivity: 'base' });
+  });
+}
+
+function renderClassScreen() {
+  const t = (ttState.timetables || []).find(x => ttId(x) === ttState.selectedId);
+  const nameEl = document.getElementById('class-name');
+  const subEl = document.getElementById('class-sub');
+  const countEl = document.getElementById('class-count');
+  const listEl = document.getElementById('class-entry-list');
+  if (!t) {
+    if (nameEl) nameEl.textContent = 'Timetable not found';
+    if (listEl) listEl.innerHTML = '';
+    return;
+  }
+  const riderOnly = !!ttField(t, 'RiderOnly');
+  const entries = sortedClassEntries(t);
+  if (nameEl) nameEl.textContent = String(ttField(t, 'ClassDesc') || '');
+  if (subEl) {
+    const phase = String(ttField(t, 'PhaseDesc') || '').trim();
+    subEl.textContent = [ttRing(t), ttWhenLine(t, true), phase].filter(Boolean).join(' · ');
+  }
+  if (countEl) {
+    countEl.textContent = entries.length + (riderOnly ? (entries.length === 1 ? ' rider' : ' riders') + ' · no horses in this class'
+      : (entries.length === 1 ? ' entry' : ' entries'));
+  }
+  if (!listEl) return;
+  if (!entries.length) {
+    listEl.innerHTML = '<div class="card p-4 text-sm text-[#6B6A65]">No one is entered in this class.</div>';
+    return;
+  }
+  listEl.innerHTML = entries.map((e, i) => {
+    const bn = Number(ttField(e, 'BackNo') || 0);
+    const horseId = entityId(ttField(e, 'HorseAutoID'));
+    const horse = String(ttField(e, 'HorseName') || '').trim();
+    const riderId = entityId(ttField(e, 'RiderAutoID'));
+    const yards = (ttField(e, 'YardNos') || []).map(String);
+    const name = entryRiderName(e) || (riderId ? 'Rider #' + riderId : 'No rider');
+    const horseLine = horseId ? (horse || 'Horse #' + horseId) : (riderOnly ? '' : 'No horse');
+    return '<div class="card p-3 flex items-center gap-3" data-entry="' + entityId(ttField(e, 'EntryID')) + '">'
+      + '<div class="bn-badge">' + (bn ? bn : '–') + '</div>'
+      + '<div class="flex-1 min-w-0">'
+      + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(name) + '</div>'
+      + (horseLine ? '<div class="text-[13px] ' + (horseId ? 'text-[#4A4943]' : 'text-[#6B6A65] italic') + ' truncate">' + escapeHtml(horseLine) + '</div>' : '')
+      + (yards.length ? '<div class="flex flex-wrap gap-1 mt-1">' + yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('') + '</div>' : '')
+      + '</div>'
+      + (riderId ? '<button type="button" class="details-btn" onclick="openClassEntryDetails(' + i + ')">Details</button>' : '')
+      + '</div>';
+  }).join('');
+}
+
+window.openTimetable = function (timeTableID) {
+  ttState.selectedId = entityId(timeTableID);
+  showScreen('class');
+  renderClassScreen();
+  try {
+    if (!window._fromPopState) history.pushState({ screen: 'class', ts: Date.now() }, '', screenHistoryUrl('class'));
+  } catch (_) {}
+};
+
+window.closeTimetable = function () {
+  ttState.selectedId = 0;
+  showScreen('stewards');
+  applyStewardsView();
+};
+
+/** Details from a class list: the same rider details screen, back goes to the class. */
+window.openClassEntryDetails = function (index) {
+  const t = (ttState.timetables || []).find(x => ttId(x) === ttState.selectedId);
+  const e = t && sortedClassEntries(t)[index];
+  if (!e) return;
+  const riderId = entityId(ttField(e, 'RiderAutoID'));
+  const bn = Number(ttField(e, 'BackNo') || 0);
+  window.openRiderDetails(riderId, 'class', {
+    RiderAutoID: riderId, FirstName: ttField(e, 'FirstName') || '', LastName: ttField(e, 'LastName') || '',
+    BackNos: bn ? [bn] : [], YardNos: ttField(e, 'YardNos') || [], Entries: []
+  });
 };
 
 // --------------- Settings / sign-in ---------------
@@ -1814,6 +2192,8 @@ window.updateRiderPushStatus = async function () {
 function getStewardsScreen() {
   const rd = document.getElementById('screen-rider');
   if (rd && !rd.classList.contains('hidden')) return 'rider';
+  const cl = document.getElementById('screen-class');
+  if (cl && !cl.classList.contains('hidden')) return 'class';
   const st = document.getElementById('screen-stewards');
   if (st && !st.classList.contains('hidden')) return 'stewards';
   return 'home';
@@ -1833,6 +2213,7 @@ function isOverlayVisible(el) {
 function screenHistoryUrl(screen) {
   if (screen === 'stewards') return location.pathname + '#stewards';
   if (screen === 'rider') return location.pathname + '#rider';
+  if (screen === 'class') return location.pathname + '#class';
   return location.pathname;
 }
 
@@ -1976,6 +2357,7 @@ function navigateAppBack() {
   try {
     const sc = getStewardsScreen();
     if (sc === 'rider') window.closeRiderDetails();
+    else if (sc === 'class') window.closeTimetable();
     else if (sc === 'stewards') window.closeStewards();
   } catch (e) {
     console.warn('[Stewards] navigateAppBack', e);
@@ -2271,3 +2653,4 @@ window.addEventListener('offline', () => {
 // For tests (jsdom) and the console.
 window.resolveEventAndLoad = resolveEventAndLoad;
 window.filterRiders = filterRiders;
+window.filterTimetables = filterTimetables;

@@ -28,6 +28,8 @@ async function boot(net, pre) {
     if (/version\.json/.test(u)) return resp(200, { build: 'x' });
     if (/stewards\/riders/.test(u)) return net.ridersStatus ? resp(net.ridersStatus, { success: false, message: 'You are not a steward on this event.' })
       : resp(200, { success: true, loadedAt: '2026-12-07T01:00:00Z', riders: net.riders || [] });
+    if (/stewards\/timetables/.test(u)) return net.ttStatus ? resp(net.ttStatus, { success: false, message: 'You are not a steward on this event.' })
+      : resp(200, { success: true, loadedAt: '2026-12-07T01:00:00Z', timetables: net.timetables || [] });
     return resp(200, { success: true });
   };
   w.alert = () => {}; w.confirm = () => true; w.scrollTo = () => {};
@@ -133,6 +135,89 @@ async function boot(net, pre) {
     const q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
     check('not a steward: message shown, no list', /not a steward/.test(w.document.getElementById('stewards-status').textContent)
       && !w.document.querySelector('#stewards-rider-list .rider-row'));
+  }
+  // 2c. Timetables: All riders / Timetables options, all phases, day + ring filters, class list incl. classes with no horses.
+  {
+    const E = (id, bn, rid, first, last, hid, horse, yards) => ({ EntryID: id, BackNo: bn, RiderAutoID: rid, FirstName: first, LastName: last,
+      HorseAutoID: hid, HorseName: horse, ClassNo: '1', YardNos: yards || [] });
+    const T = (id, ring, order, d1, start, phase, desc, entries, riderOnly) => ({ TimeTableID: id, Day1Key: d1, Day2Key: '', StartTime: start,
+      RingName: ring, ArenaOrder: order, PhaseType: 5, PhaseDesc: phase, ClassDesc: desc, RiderOnly: !!riderOnly, Entries: entries });
+    const timetables = [
+      T(11, 'Ring 1', 1, '2026-12-05', '09:00', 'Show Jumping', '1 - 90cm Open', [E(1, 12, 5, 'Zoe', 'Smith', 50, 'Dandy', ['B4']), E(2, 3, 8, 'Bob', 'Adams', 51, 'Echo')]),
+      T(12, 'Ring 1', 1, '2026-12-06', '10:30', 'Dressage', '7 - Prelim', [E(3, 45, 9, 'Amy', 'Brown', 52, 'Fizz')]),
+      T(13, 'Main Arena', 2, '2026-12-06', '13:00', 'Showing', '20 - Lead Rein Exhibition', [E(4, 0, 6, 'Kim', 'Lee', 0, '', ['C1']), E(5, 88, 7, 'Ann', 'Ng', 0, '')], true),
+      T(14, 'Main Arena', 2, '2026-12-05', '15:00', 'Cross Country', '30 - Pony Club XC', [])
+    ];
+    const { w, calls, st } = await boot({ event: { eventNo: 2135888624, desc: 'Show' }, riders: [], timetables }, (w) => {
+      w.localStorage.setItem('STEWARDS_APP_TOKEN', 'tok-1');
+    });
+    st.session = { riderAutoID: 9, eventNo: 0 };
+    let q = quiet(); await w.resolveEventAndLoad(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
+    check('timetables: All riders is the first option', !hidden(w, 'stewards-riders-view') && hidden(w, 'stewards-tt-view')
+      && w.document.querySelector('[data-stewards-view="riders"]').classList.contains('on'));
+    check('timetables: not loaded until chosen', !calls.some(c => /stewards\/timetables/.test(c.u)));
+    q = quiet(); w.setStewardsView('timetables'); await new Promise(r => setTimeout(r, 50)); q();
+    const tc = calls.find(c => /stewards\/timetables/.test(c.u));
+    check('timetables: loaded for the event with the token', tc && /eventNo=2135888624/.test(tc.u) && tc.auth === 'Bearer tok-1', tc && tc.u);
+    check('timetables: option shown, riders hidden', hidden(w, 'stewards-riders-view') && !hidden(w, 'stewards-tt-view'));
+    const ttIds = () => [...w.document.querySelectorAll('#stewards-tt-list .tt-row')].map(e => Number(e.getAttribute('data-tt')));
+    const chips = (id) => [...w.document.querySelectorAll('#' + id + ' .ring-chip')].map(b => b.textContent);
+    // Event days are not today, so All Days to start
+    check('timetables: all phases listed, ring order', JSON.stringify(ttIds()) === JSON.stringify([11, 12, 13, 14]), ttIds().join(','));
+    check('timetables: ring headers', JSON.stringify([...w.document.querySelectorAll('#stewards-tt-list .ring-hdr')].map(e => e.textContent)) === JSON.stringify(['Ring 1', 'Main Arena']));
+    check('timetables: day chips for a 2-day event', !hidden(w, 'tt-day-row') && JSON.stringify(chips('tt-day-chips')) === JSON.stringify(['Sat', 'Sun']), chips('tt-day-chips').join(','));
+    check('timetables: ring chips', JSON.stringify(chips('tt-ring-chips')) === JSON.stringify(['Ring 1', 'Main Arena']));
+    check('timetables: phase, entry count and No horses label', /Dressage/.test(w.document.getElementById('stewards-tt-list').textContent)
+      && /No horses/.test(w.document.querySelector('[data-tt="13"]').textContent) && /0\s*entries/.test(w.document.querySelector('[data-tt="14"]').textContent));
+    w.setTtDayFilter('2026-12-06');
+    check('day filter: only that day', JSON.stringify(ttIds()) === JSON.stringify([12, 13]), ttIds().join(','));
+    w.setTtRingFilter('Main Arena');
+    check('ring filter: day and ring together', JSON.stringify(ttIds()) === JSON.stringify([13]), ttIds().join(','));
+    check('ring filter: remembered', w.localStorage.getItem('stewards_tt_ring_v1') === 'Main Arena');
+    w.setTtDayFilter(null); w.setTtRingFilter(null);
+    check('All Days + All Rings: everything back', ttIds().length === 4);
+    w.openTimetable(11);
+    const rows = () => [...w.document.querySelectorAll('#class-entry-list [data-entry]')].map(e => e.textContent.replace(/\s+/g, ' ').trim());
+    check('class: opens with its riders and horses', !hidden(w, 'screen-class') && hidden(w, 'screen-stewards') && /90cm Open/.test(w.document.getElementById('class-name').textContent));
+    check('class: back number order, horse shown', /^3\s*Bob Adams\s*Echo/.test(rows()[0]) && /^12\s*Zoe Smith\s*Dandy\s*Yard B4/.test(rows()[1]), rows().join(' | '));
+    check('class: ring, day, time and phase line', /Ring 1 · Sat 5 Dec · 09:00 · Show Jumping/.test(w.document.getElementById('class-sub').textContent), w.document.getElementById('class-sub').textContent);
+    check('class: Details per rider', w.document.querySelectorAll('#class-entry-list .details-btn').length === 2);
+    w.openClassEntryDetails(1);
+    check('class details: rider screen for that rider', !hidden(w, 'screen-rider') && /Zoe Smith/.test(w.document.getElementById('rider-name').textContent)
+      && /Class/.test(w.document.getElementById('rider-back-label').textContent));
+    w.closeRiderDetails();
+    check('class details: back returns to the class', !hidden(w, 'screen-class'));
+    w.closeTimetable();
+    check('class: back returns to Timetables', !hidden(w, 'screen-stewards') && !hidden(w, 'stewards-tt-view'));
+    w.openTimetable(13);
+    check('no horses: riders listed without a horse line', rows().length === 2 && !/No horse/.test(rows().join(' ')) && /Kim Lee/.test(rows().join(' ')),
+      rows().join(' | '));
+    check('no horses: says so in the header', /no horses in this class/.test(w.document.getElementById('class-count').textContent));
+    check('no horses: entry with no back number shows a dash', /^88\s*Ann Ng/.test(rows()[0]) && /^–\s*Kim Lee/.test(rows()[1]), rows().join(' | '));
+    w.closeTimetable();
+    w.openTimetable(14);
+    check('empty class: says no one is entered', /No one is entered/.test(w.document.getElementById('class-entry-list').textContent));
+    w.closeTimetable();
+    check('timetables: saved on the phone', JSON.parse(w.localStorage.getItem('stewards_tts_v1_2135888624')).timetables.length === 4);
+    check('timetables: option remembered', w.localStorage.getItem('stewards_view_v1') === 'timetables');
+  }
+  {
+    const { w, st } = await boot({ offline: true }, (w) => {
+      w.localStorage.setItem('stewards_view_v1', 'timetables');
+      w.localStorage.setItem('stewards_tts_v1_77', JSON.stringify({ timetables: [{ TimeTableID: 1, Day1Key: '2026-12-05', RingName: 'Ring 1', ArenaOrder: 1,
+        ClassDesc: '5 - Saved Class', PhaseDesc: 'Show Jumping', Entries: [] }], loadedAt: '2026-12-07T01:00:00Z' }));
+    });
+    st.session = { riderAutoID: 9, eventNo: 77, eventDesc: 'Saturday Show' };
+    const q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
+    check('timetables no signal: saved list shown', /Saved Class/.test(w.document.getElementById('stewards-tt-list').textContent));
+    check('timetables no signal: says it is saved', /saved on this phone/.test(w.document.getElementById('tt-status').textContent));
+  }
+  {
+    const { w, st } = await boot({ ttStatus: 403 }, (w) => w.localStorage.setItem('stewards_view_v1', 'timetables'));
+    st.session = { riderAutoID: 9, eventNo: 5, eventDesc: 'Show' };
+    const q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
+    check('timetables not a steward: message, no list', /not a steward/.test(w.document.getElementById('tt-status').textContent)
+      && !w.document.querySelector('#stewards-tt-list .tt-row'));
   }
   // 3. Expired access token: refreshed once and the call retried.
   {

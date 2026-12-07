@@ -157,18 +157,21 @@
           <li><a href="#stewards-n1"><span class="num">1</span>The rider list</a></li>
           <li><a href="#stewards-n2"><span class="num">2</span>Find a rider</a></li>
           <li><a href="#stewards-n3"><span class="num">3</span>Rider details</a></li>
+          <li><a href="#stewards-n4"><span class="num">4</span>Timetables</a></li>
+          <li><a href="#stewards-n5"><span class="num">5</span>Who is in a class</a></li>
           <li class="grp exc">Part 2 · Exceptions</li>
           <li><a href="#stewards-xa"><span class="letter">A</span>A rider is missing from the list</a></li>
           <li><a href="#stewards-xb"><span class="letter">B</span>No signal</a></li>
           <li><a href="#stewards-xc"><span class="letter">C</span>"You are not a steward on this event"</a></li>
           <li><a href="#stewards-xd"><span class="letter">D</span>No yard number shown</a></li>
+          <li><a href="#stewards-xe"><span class="letter">E</span>A timetable is missing</a></li>
         </ul>
       </div>
     </div>
-    <div class="part normal" id="stewards-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>Finding a rider at the event.</p></div>
+    <div class="part normal" id="stewards-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>Finding a rider at the event, and who is in each class.</p></div>
     <div class="sec">
       <h3 id="stewards-n1"><span class="num">1</span>The rider list</h3>
-      <p>From Home tap <span class="kbd g">Stewards</span>. Every rider entered at the event is listed by surname, A to Z. Each row shows their back numbers (<span class="kbd">#12</span>), yard numbers and horses. The count at the top says how many riders there are and when the list was last updated.</p>
+      <p>From Home tap <span class="kbd g">Stewards</span>. There are two options at the top: <span class="kbd">All riders</span> and <span class="kbd">Timetables</span>. The phone remembers the one you used last. In <strong>All riders</strong>, every rider entered at the event is listed by surname, A to Z. Each row shows their back numbers (<span class="kbd">#12</span>), yard numbers and horses. The count at the top says how many riders there are and when the list was last updated.</p>
       <h3 id="stewards-n2"><span class="num">2</span>Find a rider</h3>
       <ol>
         <li>Pick what you are searching by: <span class="kbd">Surname</span>, <span class="kbd">Back No</span> or <span class="kbd">Yard No</span>.</li>
@@ -177,6 +180,14 @@
       </ol>
       <h3 id="stewards-n3"><span class="num">3</span>Rider details</h3>
       <p>Tap <span class="kbd g">Details</span> on a rider. The details screen is still being built; <span class="kbd">‹ Riders</span> goes back to the list.</p>
+      <h3 id="stewards-n4"><span class="num">4</span>Timetables</h3>
+      <p>Tap <span class="kbd">Timetables</span>. Every class at the event is listed, for all phases (dressage, show jumping, cross country, showing and so on), grouped by ring, in start time order. Each shows its day and start time, the phase, and how many are entered.</p>
+      <ul>
+        <li><strong>Days</strong> (multi-day events only): tap a day, or <span class="kbd">All Days</span>. On the day of the show it opens on today.</li>
+        <li><strong>Rings</strong>: tap a ring to see only that ring, or <span class="kbd">All Rings</span>. The phone remembers your ring.</li>
+      </ul>
+      <h3 id="stewards-n5"><span class="num">5</span>Who is in a class</h3>
+      <p>Tap a class. You see each entry by back number: rider, horse and yard. Classes without horses (exhibition or rider-only classes) say <span class="kbd">No horses</span> and list just the riders. <span class="kbd g">Details</span> opens the rider; <span class="kbd">‹ Timetables</span> goes back.</p>
     </div>
     <div class="part exc" id="stewards-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
     <div class="sec">
@@ -203,6 +214,15 @@
         <h3><span class="letter">D</span>No yard number shown</h3>
         <div class="when"><strong>When:</strong> a rider has no "Yard" label.</div>
         <p>No yard is booked for that rider or their horse at this event. Search by surname or back number instead, or ask the yarding convenor.</p>
+      </div>
+      <div class="exc-card" id="stewards-xe">
+        <h3><span class="letter">E</span>A timetable is missing</h3>
+        <div class="when"><strong>When:</strong> you cannot find a class in Timetables.</div>
+        <ul>
+          <li>Tap <span class="kbd">All Days</span> and <span class="kbd">All Rings</span>: a day or ring may be picked.</li>
+          <li>Only timetables with classes are shown (breaks are left out). A class not yet put in a timetable is not listed.</li>
+          <li>Tap <span class="kbd">Refresh</span> to load any changes from the office.</li>
+        </ul>
       </div>
     </div>
     <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
