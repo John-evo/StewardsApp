@@ -360,6 +360,23 @@ try
         return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, timetables });
     }).RequireAuthorization();
 
+    // Stewards rider Details: phones, after-hours contact, account holder (under 18 only), animals with yard numbers.
+    // Personal contact data: steward screen role only, only riders entered at the event, phones blanked on the test event.
+    app.MapGet("/api/stewards/rider", async (HttpContext http, int eventNo, int riderAutoID) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenStewards))
+            return Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
+        int testEventNo = await EffectiveTestEventNoAsync();
+        bool isTestEvent = testEventNo > 0 && eventNo == testEventNo;
+        var details = await StewardsRiderDetails.LoadAsync(conn, eventNo, riderAutoID, isTestEvent, EventWindow.Today);
+        if (details == null)
+            return Results.Json(new { success = false, message = "This rider is not entered at this event." }, statusCode: 404);
+        http.Response.Headers["Cache-Control"] = "no-store";
+        return Results.Ok(new { success = true, eventNo, rider = details });
+    }).RequireAuthorization();
+
     // ==================== PUSH ====================
     app.MapEvoPush(pushService);
 

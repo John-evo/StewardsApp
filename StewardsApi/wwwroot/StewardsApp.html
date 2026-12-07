@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <script>
   (function () {
-    var BUILD = '2026-12-07-tt1';
+    var BUILD = '2026-12-07-details1';
     window.STEWARDS_HTML_BUILD = BUILD;
     window.STEWARDS_PWA_FLAG = 'stewards_pwa_installed_v1';
     // Hide Install buttons before first paint when this is already the home-screen app.
@@ -101,6 +101,14 @@
     .tt-row:active { background: #F6F5F1; }
     .chip-phase { background: #EEF5EF; color: #146C4E; }
     .chip-rideronly { background: #F3E8FF; color: #6B21A8; }
+    .det-h { font-size: 11px; font-weight: 800; color: #1E3A5F; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+    .det-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+    .det-row + .det-row { border-top: 1px solid rgba(28,27,24,.07); }
+    .det-label { font-size: 12px; color: #6B6A65; min-width: 64px; }
+    .det-val { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: #1C1B18; }
+    .det-none { font-size: 13px; color: #8A8984; font-style: italic; font-weight: 400; }
+    .call-btn { flex-shrink: 0; font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: 10px; background: #146C4E; color: #fff; text-decoration: none; }
+    .chip-u18 { background: #FDECEC; color: #B42318; }
     .bn-badge { flex-shrink: 0; min-width: 44px; text-align: center; font-weight: 800; font-size: 15px; color: #1E3A5F; background: #E6ECF4; border-radius: 10px; padding: 6px 4px; font-variant-numeric: tabular-nums; }
     .card { background: #fff; border: 1px solid rgba(28,27,24,.09); border-radius: 12px; box-shadow: 0 1px 2px rgba(28,27,24,.05); }
     /* Tailwind CDN: .flex can beat .hidden. Force hide so the home Install card/banner
@@ -290,7 +298,7 @@
         <div id="class-entry-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
       </div>
 
-      <!-- Rider details (still to be developed) -->
+      <!-- Rider details: phones, after-hours contact, account holder (under 18), animals -->
       <div id="screen-rider" class="hidden flex-1 flex flex-col min-h-0">
         <div class="px-4 py-3 flex items-center justify-between flex-shrink-0"
              style="border-bottom:1px solid rgba(28,27,24,.10);">
@@ -300,14 +308,14 @@
           </button>
           <div class="font-bold text-[#1C1B18] text-sm">Rider details</div>
         </div>
-        <div class="p-4 space-y-3">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3">
           <div class="card p-4">
             <div id="rider-name" class="playfair text-lg text-[#1C1B18]"></div>
+            <div id="rider-age" class="text-[12px] font-semibold text-[#1E3A5F] mt-0.5"></div>
             <div id="rider-sub" class="text-[12px] text-[#6B6A65] mt-1"></div>
           </div>
-          <div id="rider-details-empty" class="card p-4 text-sm text-[#6B6A65] leading-relaxed">
-            Rider details are still to be developed.
-          </div>
+          <div id="rider-details-status" class="hidden text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></div>
+          <div id="rider-details-body" class="space-y-3"></div>
         </div>
       </div>
     </main>
@@ -427,7 +435,7 @@
   -->
   <script>
   (function () {
-    var FALLBACK = '2026-12-07-tt1';
+    var FALLBACK = '2026-12-07-details1';
     // This page's own version: app.js reloads the page once if it does not match (evo-update.js).
     window.__EVO_PAGE_VERSION = FALLBACK;
     function appBase() {
