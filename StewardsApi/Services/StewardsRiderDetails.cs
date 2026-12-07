@@ -13,9 +13,15 @@ namespace StewardsApi.Services;
 /// </summary>
 public static class StewardsRiderDetails
 {
-    public sealed record PersonRow(int AutoID, string? FirstName, string? LastName, string? PhoneMobile, string? PhoneHome, DateTime? DateOfBirth);
-    public sealed record EntryRow(int HorseAutoID, string? HorseName, int? BackNo, int? LoggedOnRider);
-    public sealed record AfterHoursRow(string? AfterHoursContact, string? AfterHoursContactCell);
+    // Class with properties, not a positional record: Dapper maps a record only when every column type matches exactly
+    // (MySQL IFNULL/COALESCE give BIGINT, which broke the read with "matching signature (System.Int64 ...)").
+    public sealed class PersonRow { public int AutoID { get; set; } public string? FirstName { get; set; } public string? LastName { get; set; } public string? PhoneMobile { get; set; } public string? PhoneHome { get; set; } public DateTime? DateOfBirth { get; set; } }
+    // Class with properties, not a positional record: Dapper maps a record only when every column type matches exactly
+    // (MySQL IFNULL/COALESCE give BIGINT, which broke the read with "matching signature (System.Int64 ...)").
+    public sealed class EntryRow { public int HorseAutoID { get; set; } public string? HorseName { get; set; } public int? BackNo { get; set; } public int? LoggedOnRider { get; set; } }
+    // Class with properties, not a positional record: Dapper maps a record only when every column type matches exactly
+    // (MySQL IFNULL/COALESCE give BIGINT, which broke the read with "matching signature (System.Int64 ...)").
+    public sealed class AfterHoursRow { public string? AfterHoursContact { get; set; } public string? AfterHoursContactCell { get; set; } }
 
     public sealed record Animal(int HorseAutoID, string HorseName, int[] BackNos, string[] YardNos);
     public sealed record Contact(string Name, string Phone);

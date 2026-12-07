@@ -272,8 +272,15 @@ async function boot(net, pre) {
     });
     st.session = { riderAutoID: 9, eventNo: 77, eventDesc: 'Saturday Show' };
     let q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); w.openRiderDetails(1); await new Promise(r => setTimeout(r, 50)); q();
-    check('details no signal: says it needs signal, name still shown', /needs signal|need signal/.test(w.document.getElementById('rider-details-status').textContent)
+    check('details no signal: says it needs signal, name still shown', /no signal/i.test(w.document.getElementById('rider-details-status').textContent)
       && /A Saved/.test(w.document.getElementById('rider-name').textContent));
+  }
+  {
+    const { w, st } = await boot({ riders: [{ RiderAutoID: 3, FirstName: 'B', LastName: 'C', BackNos: [], YardNos: [] }], detailsStatus: 500 });
+    st.session = { riderAutoID: 9, eventNo: 5, eventDesc: 'Show' };
+    let q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); w.openRiderDetails(3); await new Promise(r => setTimeout(r, 50)); q();
+    const m = w.document.getElementById('rider-details-status').textContent;
+    check('details server error: says server error 500, not no signal', /server error 500/.test(m) && !/signal/i.test(m), m);
   }
   {
     const { w, st } = await boot({ riders: [{ RiderAutoID: 3, FirstName: 'B', LastName: 'C', BackNos: [], YardNos: [] }], detailsStatus: 403 });

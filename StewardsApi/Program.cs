@@ -370,7 +370,13 @@ try
             return Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
         int testEventNo = await EffectiveTestEventNoAsync();
         bool isTestEvent = testEventNo > 0 && eventNo == testEventNo;
-        var details = await StewardsRiderDetails.LoadAsync(conn, eventNo, riderAutoID, isTestEvent, EventWindow.Today);
+        StewardsRiderDetails.Details? details;
+        try { details = await StewardsRiderDetails.LoadAsync(conn, eventNo, riderAutoID, isTestEvent, EventWindow.Today); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Stewards] rider details failed (event {eventNo}, rider {riderAutoID}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not read this rider's details." }, statusCode: 500);
+        }
         if (details == null)
             return Results.Json(new { success = false, message = "This rider is not entered at this event." }, statusCode: 404);
         http.Response.Headers["Cache-Control"] = "no-store";

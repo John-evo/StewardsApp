@@ -10,10 +10,13 @@ namespace StewardsApi.Services;
 /// </summary>
 public static class StewardsRiders
 {
-    public sealed record DrawRow(int EntryID, int RiderAutoID, int HorseAutoID, int? BackNo, int? ClassNo, string? SubClass,
-        string? FirstName, string? LastName, string? HorseName, string? ClassDesc);
+    // Class with properties, not a positional record: Dapper maps a record only when every column type matches exactly
+    // (MySQL IFNULL/COALESCE give BIGINT, which broke the read with "matching signature (System.Int64 ...)").
+    public sealed class DrawRow { public int EntryID { get; set; } public int RiderAutoID { get; set; } public int HorseAutoID { get; set; } public int? BackNo { get; set; } public int? ClassNo { get; set; } public string? SubClass { get; set; } public string? FirstName { get; set; } public string? LastName { get; set; } public string? HorseName { get; set; } public string? ClassDesc { get; set; } }
 
-    public sealed record YardRow(string? YardNo, int? RiderAutoID, int? HorseAutoID);
+    // Class with properties, not a positional record: Dapper maps a record only when every column type matches exactly
+    // (MySQL IFNULL/COALESCE give BIGINT, which broke the read with "matching signature (System.Int64 ...)").
+    public sealed class YardRow { public string? YardNo { get; set; } public int? RiderAutoID { get; set; } public int? HorseAutoID { get; set; } }
 
     public sealed record Entry(int EntryID, int BackNo, int HorseAutoID, string HorseName, int ClassNo, string SubClass,
         string ClassDesc, string[] YardNos);
