@@ -4,13 +4,14 @@
 // (/api/event/current, NZ date window, test event from tblApps), shared update code and service worker
 // (evo-update.js, evo-sw.js), store-app helpers (evo-native.js), per-screen help (training/Stewards_Help.html).
 // Screens: Stewards (All riders: search by back no / yard no / surname; Timetables: every timetable with day and ring
-// filters, tap one for its riders and horses; rider details to come). Medics and yarding later.
+// filters, tap one for its riders and horses; Details: phones, after-hours contact, account holder if under 18, animals).
+// Medics and yarding later.
 // ============================================================
 
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-07-tt1';
+const APP_VERSION = '2026-12-07-details1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -714,7 +715,13 @@ window.closeStewards = function () {
   renderHome();
 };
 
-/** Rider details: still to be developed. For now the screen shows who was picked. */
+/**
+ * Rider details (John, 7 Dec 2026): phones, after-hours contact, the account holder when the rider is under 18, then each
+ * animal with its back and yard numbers. GET /api/stewards/rider (stewards only). Contact details are personal, so they are
+ * never saved on the phone: with no signal the screen says so and shows only what the lists already hold.
+ */
+const riderDetails = { riderAutoID: 0, loading: false, data: null, error: '' };
+
 window.openRiderDetails = function (riderAutoID, from, fallback) {
   const id = entityId(riderAutoID);
   const r = stewards.riders.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id) || fallback;
@@ -731,11 +738,119 @@ window.openRiderDetails = function (riderAutoID, from, fallback) {
     const yards = riderYardNos(r).map(y => 'Yard ' + y);
     sub.textContent = backs.concat(yards).join(' · ');
   }
+  riderDetails.riderAutoID = id;
+  riderDetails.data = null;
+  riderDetails.error = '';
+  renderRiderDetails();
   showScreen('rider');
   try {
     if (!window._fromPopState) history.pushState({ screen: 'rider', ts: Date.now() }, '', screenHistoryUrl('rider'));
   } catch (_) {}
+  loadRiderDetails(id);
 };
+
+async function loadRiderDetails(id) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo) || !id) return;
+  riderDetails.loading = true;
+  renderRiderDetails();
+  try {
+    const res = await apiFetch('/api/stewards/rider?eventNo=' + encodeURIComponent(eventNo) + '&riderAutoID=' + encodeURIComponent(id));
+    if (riderDetails.riderAutoID !== id) return;   // another rider opened meanwhile
+    riderDetails.data = (res && res.rider) || null;
+  } catch (e) {
+    if (riderDetails.riderAutoID !== id) return;
+    console.warn('[Stewards] rider details failed', e);
+    riderDetails.error = e && (e.status === 403 || e.status === 404)
+      ? ((e.data && e.data.message) || (e.status === 403 ? 'You are not a steward on this event.' : 'This rider is not entered at this event.'))
+      : 'No signal: phone numbers and contacts need signal. Tap Details again once you have signal.';
+  } finally {
+    if (riderDetails.riderAutoID === id) {
+      riderDetails.loading = false;
+      renderRiderDetails();
+    }
+  }
+}
+
+const detField = (o, name) => o ? (o[name] ?? o[name.charAt(0).toLowerCase() + name.slice(1)]) : undefined;
+
+function telHref(phone) {
+  const digits = String(phone || '').replace(/[^\d+]/g, '');
+  return digits.length >= 3 ? 'tel:' + digits : '';
+}
+
+function phoneRow(label, phone, hidden) {
+  const p = String(phone || '').trim();
+  const href = telHref(p);
+  return '<div class="det-row"><div class="det-label">' + escapeHtml(label) + '</div>'
+    + '<div class="det-val">' + (p ? escapeHtml(p) : '<span class="det-none">' + (hidden ? 'Hidden on the test event' : 'Not recorded') + '</span>') + '</div>'
+    + (p && href ? '<a class="call-btn" href="' + escapeHtml(href) + '">Call</a>' : '')
+    + '</div>';
+}
+
+function contactBlock(c, hidden) {
+  const name = String(detField(c, 'Name') || '').trim();
+  return '<div class="det-row"><div class="det-label">Name</div><div class="det-val">'
+    + (name ? escapeHtml(name) : '<span class="det-none">Not recorded</span>') + '</div></div>'
+    + phoneRow('Cell', detField(c, 'Phone'), hidden);
+}
+
+function renderRiderDetails() {
+  const statusEl = document.getElementById('rider-details-status');
+  const body = document.getElementById('rider-details-body');
+  const ageEl = document.getElementById('rider-age');
+  const d = riderDetails.data;
+  if (statusEl) {
+    const msg = riderDetails.loading && !d ? 'Loading details…' : riderDetails.error;
+    statusEl.textContent = msg || '';
+    statusEl.classList.toggle('hidden', !msg);
+  }
+  if (ageEl) {
+    let t = '';
+    if (d) {
+      const age = detField(d, 'Age');
+      t = detField(d, 'AgeKnown') && age != null ? 'Age ' + age + (detField(d, 'Under18') ? ' · under 18' : '') : 'Age not recorded';
+    }
+    ageEl.textContent = t;
+    ageEl.classList.toggle('hidden', !t);
+  }
+  if (!body) return;
+  if (!d) { body.innerHTML = ''; return; }
+  const hidden = !!detField(d, 'PhonesHidden');
+  const html = [];
+  html.push('<div class="card p-4" id="rider-phones"><div class="det-h">Rider phone</div>'
+    + phoneRow('Mobile', detField(d, 'PhoneMobile'), hidden)
+    + (String(detField(d, 'PhoneHome') || '').trim() ? phoneRow('Home', detField(d, 'PhoneHome'), hidden) : '')
+    + '</div>');
+  const ah = detField(d, 'AfterHours');
+  html.push('<div class="card p-4" id="rider-afterhours"><div class="det-h">After-hours contact</div>'
+    + (ah ? contactBlock(ah, hidden) : '<div class="det-none">None given for this event</div>') + '</div>');
+  if (detField(d, 'Under18')) {
+    const holders = detField(d, 'AccountHolders') || [];
+    html.push('<div class="card p-4" id="rider-accountholder"><div class="det-h">Account holder <span class="chip chip-u18 ml-1">Rider under 18</span></div>'
+      + (holders.length ? holders.map(h => contactBlock(h, hidden)).join('<div class="h-2"></div>')
+        : '<div class="det-none">No separate account holder (the rider entered themselves)</div>')
+      + '</div>');
+  }
+  const animals = detField(d, 'Animals') || [];
+  const riderYards = (detField(d, 'RiderYardNos') || []).map(String);
+  html.push('<div class="card p-4" id="rider-animals"><div class="det-h">Animals</div>'
+    + (animals.length ? animals.map(a => {
+      const backs = (detField(a, 'BackNos') || []).map(Number).filter(Boolean);
+      const yards = (detField(a, 'YardNos') || []).map(String);
+      return '<div class="det-row" data-horse="' + entityId(detField(a, 'HorseAutoID')) + '"><div class="det-val">'
+        + escapeHtml(String(detField(a, 'HorseName') || '') || ('Horse #' + detField(a, 'HorseAutoID')))
+        + '<div class="flex flex-wrap gap-1 mt-1">'
+        + backs.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
+        + (yards.length ? yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('') : '<span class="det-none">No yard</span>')
+        + '</div></div></div>';
+    }).join('') : '<div class="det-none">No animals: this rider is only in classes without horses.</div>')
+    + (riderYards.length ? '<div class="det-row"><div class="det-label">Rider yard</div><div class="det-val">'
+      + riderYards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join(' ') + '</div></div>' : '')
+    + '</div>');
+  if (hidden) html.push('<div class="text-[11px] text-[#6B6A65] px-1">Phone numbers are hidden on the test event.</div>');
+  body.innerHTML = html.join('');
+}
 
 window.closeRiderDetails = function () {
   if (stewards.detailsFrom === 'class' && ttState.selectedId) {

@@ -28,6 +28,12 @@ async function boot(net, pre) {
     if (/version\.json/.test(u)) return resp(200, { build: 'x' });
     if (/stewards\/riders/.test(u)) return net.ridersStatus ? resp(net.ridersStatus, { success: false, message: 'You are not a steward on this event.' })
       : resp(200, { success: true, loadedAt: '2026-12-07T01:00:00Z', riders: net.riders || [] });
+    if (/stewards\/rider\?/.test(u)) {
+      const id = Number((u.match(/riderAutoID=(-?\d+)/) || [])[1]);
+      const d = (net.details || {})[id];
+      if (net.detailsStatus) return resp(net.detailsStatus, { success: false, message: net.detailsStatus === 404 ? 'This rider is not entered at this event.' : 'You are not a steward on this event.' });
+      return d ? resp(200, { success: true, rider: d }) : resp(404, { success: false, message: 'This rider is not entered at this event.' });
+    }
     if (/stewards\/timetables/.test(u)) return net.ttStatus ? resp(net.ttStatus, { success: false, message: 'You are not a steward on this event.' })
       : resp(200, { success: true, loadedAt: '2026-12-07T01:00:00Z', timetables: net.timetables || [] });
     return resp(200, { success: true });
@@ -115,7 +121,6 @@ async function boot(net, pre) {
     check('search: count shows matches of total', (search('surname', 'smith'), /^2 of 4 riders/.test(w.document.getElementById('stewards-count').textContent)));
     w.openRiderDetails(-5);
     check('details: opens for the rider (negative id)', !hidden(w, 'screen-rider') && hidden(w, 'screen-stewards') && /Zoe Smith/.test(w.document.getElementById('rider-name').textContent));
-    check('details: still to be developed', /still to be developed/i.test(w.document.getElementById('rider-details-empty').textContent));
     w.closeRiderDetails();
     check('details: back returns to the list, search kept', !hidden(w, 'screen-stewards') && names().length === 2);
     check('riders: list saved on the phone', JSON.parse(w.localStorage.getItem('stewards_riders_v1_2135888624')).riders.length === 4);
@@ -218,6 +223,64 @@ async function boot(net, pre) {
     const q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
     check('timetables not a steward: message, no list', /not a steward/.test(w.document.getElementById('tt-status').textContent)
       && !w.document.querySelector('#stewards-tt-list .tt-row'));
+  }
+  // 2d. Rider details: phones, after-hours contact, account holder only when under 18, animals with yards; not saved on the phone.
+  {
+    const riders = [{ RiderAutoID: 7, FirstName: 'Mia', LastName: 'Jones', BackNos: [21, 22], YardNos: ['A3'] },
+      { RiderAutoID: 8, FirstName: 'Pat', LastName: 'Hall', BackNos: [5], YardNos: [] },
+      { RiderAutoID: 9, FirstName: 'Lou', LastName: 'King', BackNos: [], YardNos: [] }];
+    const details = {
+      7: { RiderAutoID: 7, FirstName: 'Mia', LastName: 'Jones', Age: 14, AgeKnown: true, Under18: true, PhoneMobile: '021 555 0101', PhoneHome: '',
+        AfterHours: { Name: 'Jo Jones', Phone: '027 555 0199' }, AccountHolders: [{ Name: 'Sue Jones', Phone: '022 555 0123' }],
+        Animals: [{ HorseAutoID: 50, HorseName: 'Dandy', BackNos: [21], YardNos: ['A3'] }, { HorseAutoID: 51, HorseName: 'Echo', BackNos: [22], YardNos: [] }],
+        PhonesHidden: false, RiderYardNos: [] },
+      8: { RiderAutoID: 8, FirstName: 'Pat', LastName: 'Hall', Age: 35, AgeKnown: true, Under18: false, PhoneMobile: '', PhoneHome: '06 555 0000',
+        AfterHours: null, AccountHolders: [], Animals: [{ HorseAutoID: 52, HorseName: 'Fizz', BackNos: [5], YardNos: ['B1'] }], PhonesHidden: false, RiderYardNos: [] },
+      9: { RiderAutoID: 9, FirstName: 'Lou', LastName: 'King', Age: null, AgeKnown: false, Under18: false, PhoneMobile: '', PhoneHome: '',
+        AfterHours: { Name: 'Ann King', Phone: '' }, AccountHolders: [], Animals: [], PhonesHidden: true, RiderYardNos: ['C2'] }
+    };
+    const { w, calls, st } = await boot({ event: { eventNo: 2135888624, desc: 'Show' }, riders, details }, (w) => {
+      w.localStorage.setItem('STEWARDS_APP_TOKEN', 'tok-1');
+    });
+    st.session = { riderAutoID: 1, eventNo: 0 };
+    let q = quiet(); await w.resolveEventAndLoad(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); q();
+    const txt = (id) => (w.document.getElementById(id) || { textContent: '' }).textContent.replace(/\s+/g, ' ');
+    q = quiet(); w.openRiderDetails(7); await new Promise(r => setTimeout(r, 50)); q();
+    const dc = calls.find(c => /stewards\/rider\?/.test(c.u));
+    check('details: loaded for the event and rider with the token', dc && /eventNo=2135888624/.test(dc.u) && /riderAutoID=7/.test(dc.u) && dc.auth === 'Bearer tok-1', dc && dc.u);
+    check('details: age and under 18 shown', /Age 14 · under 18/.test(txt('rider-age')));
+    check('details: rider mobile with a Call link', /021 555 0101/.test(txt('rider-phones'))
+      && w.document.querySelector('#rider-phones a.call-btn').getAttribute('href') === 'tel:0215550101');
+    check('details: after-hours contact name and cell', /Jo Jones/.test(txt('rider-afterhours')) && /027 555 0199/.test(txt('rider-afterhours')));
+    check('details: account holder shown for under 18', /Sue Jones/.test(txt('rider-accountholder')) && /022 555 0123/.test(txt('rider-accountholder')));
+    check('details: each animal with back no and yard', /Dandy\s*#21\s*Yard A3/.test(txt('rider-animals')) && /Echo\s*#22\s*No yard/.test(txt('rider-animals')), txt('rider-animals'));
+    check('details: contacts not saved on the phone', !Object.keys(w.localStorage).some(k => /0101|Sue Jones/.test(w.localStorage.getItem(k) || '')));
+    w.closeRiderDetails();
+    q = quiet(); w.openRiderDetails(8); await new Promise(r => setTimeout(r, 50)); q();
+    check('details 18+: no account holder section', !w.document.getElementById('rider-accountholder') && /Age 35$/.test(txt('rider-age').trim()));
+    check('details: missing mobile says Not recorded, home shown', /Mobile\s*Not recorded/.test(txt('rider-phones')) && /06 555 0000/.test(txt('rider-phones')));
+    check('details: no after-hours contact says so', /None given/.test(txt('rider-afterhours')));
+    w.closeRiderDetails();
+    q = quiet(); w.openRiderDetails(9); await new Promise(r => setTimeout(r, 50)); q();
+    check('details: age not recorded', /Age not recorded/.test(txt('rider-age')));
+    check('details test event: phones hidden', /Hidden on the test event/.test(txt('rider-phones')) && /hidden on the test event/.test(txt('rider-details-body')));
+    check('details: no animals (rider-only classes), rider yard shown', /No animals/.test(txt('rider-animals')) && /Yard C2/.test(txt('rider-animals')));
+  }
+  {
+    const { w, st } = await boot({ offline: true }, (w) => {
+      w.localStorage.setItem('stewards_riders_v1_77', JSON.stringify({ riders: [{ RiderAutoID: 1, FirstName: 'A', LastName: 'Saved', BackNos: [1], YardNos: [] }], loadedAt: '2026-12-07T01:00:00Z' }));
+    });
+    st.session = { riderAutoID: 9, eventNo: 77, eventDesc: 'Saturday Show' };
+    let q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); w.openRiderDetails(1); await new Promise(r => setTimeout(r, 50)); q();
+    check('details no signal: says it needs signal, name still shown', /needs signal|need signal/.test(w.document.getElementById('rider-details-status').textContent)
+      && /A Saved/.test(w.document.getElementById('rider-name').textContent));
+  }
+  {
+    const { w, st } = await boot({ riders: [{ RiderAutoID: 3, FirstName: 'B', LastName: 'C', BackNos: [], YardNos: [] }], detailsStatus: 403 });
+    st.session = { riderAutoID: 9, eventNo: 5, eventDesc: 'Show' };
+    let q = quiet(); w.openStewards(); await new Promise(r => setTimeout(r, 50)); w.openRiderDetails(3); await new Promise(r => setTimeout(r, 50)); q();
+    check('details not a steward: message, no contacts', /not a steward/.test(w.document.getElementById('rider-details-status').textContent)
+      && !w.document.getElementById('rider-phones'));
   }
   // 3. Expired access token: refreshed once and the call retried.
   {
