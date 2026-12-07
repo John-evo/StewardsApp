@@ -1,6 +1,6 @@
 {
-  "build": "2026-12-07-details1",
-  "version": "2026-12-07-details1",
+  "build": "2026-12-08-details2",
+  "version": "2026-12-08-details2",
   "app": "EvoStewards",
-  "notes": "Rider Details screen: the rider's phone numbers (tap Call), the after-hours contact for this event, the account holder's name and cell when the rider is under 18, then each animal with its back numbers and yard number. Needs signal (contact details are not saved on the phone); phone numbers hidden on the test event. Earlier: 2026-12-07-tt1 Timetables option, 2026-12-07-riders1 rider list, 2026-11-30-std1 first version."
+  "notes": "Fix: rider Details (and Timetables) failed on the live server with a data-type mismatch reading the database, and the phone wrongly said 'No signal'. Details now loads; a server error now says 'server error' instead of blaming the signal. Earlier: 2026-12-07-details1 rider Details, tt1 Timetables, riders1 rider list, 2026-11-30-std1 first version."
 }

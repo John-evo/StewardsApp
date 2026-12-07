@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-07-details1';
+const APP_VERSION = '2026-12-08-details2';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -761,9 +761,16 @@ async function loadRiderDetails(id) {
   } catch (e) {
     if (riderDetails.riderAutoID !== id) return;
     console.warn('[Stewards] rider details failed', e);
-    riderDetails.error = e && (e.status === 403 || e.status === 404)
-      ? ((e.data && e.data.message) || (e.status === 403 ? 'You are not a steward on this event.' : 'This rider is not entered at this event.'))
-      : 'No signal: phone numbers and contacts need signal. Tap Details again once you have signal.';
+    const status = Number(e && e.status) || 0;
+    if (status === 403 || status === 404) {
+      riderDetails.error = (e.data && e.data.message) || (status === 403 ? 'You are not a steward on this event.' : 'This rider is not entered at this event.');
+    } else if (status > 0) {
+      // The server answered with an error: say so, rather than blaming the signal.
+      riderDetails.error = 'Could not load the details' + (status ? ' (server error ' + status + ')' : '')
+        + ((e && e.data && e.data.message) ? ': ' + e.data.message : '') + '. Tap ‹ back and Details again; if it keeps happening, tell the office.';
+    } else {
+      riderDetails.error = 'Could not reach the server (no signal?). Phone numbers and contacts need signal: tap Details again once you have signal.';
+    }
   } finally {
     if (riderDetails.riderAutoID === id) {
       riderDetails.loading = false;

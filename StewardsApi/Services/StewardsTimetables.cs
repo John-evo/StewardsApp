@@ -12,11 +12,13 @@ namespace StewardsApi.Services;
 /// </summary>
 public static class StewardsTimetables
 {
-    public sealed record TtRow(int TimeTableID, string? Day1Key, string? Day2Key, string? StartTime, int? Ring, string? RingName,
-        int? ArenaOrder, int? PhaseType, string? PhaseDesc, bool RiderOnly, string? ClassDesc);
+    // Class with properties, not a positional record: Dapper maps a record only when every column type matches exactly
+    // (MySQL IFNULL/COALESCE give BIGINT, which broke the read with "matching signature (System.Int64 ...)").
+    public sealed class TtRow { public int TimeTableID { get; set; } public string? Day1Key { get; set; } public string? Day2Key { get; set; } public string? StartTime { get; set; } public int? Ring { get; set; } public string? RingName { get; set; } public int? ArenaOrder { get; set; } public int? PhaseType { get; set; } public string? PhaseDesc { get; set; } public bool RiderOnly { get; set; } public string? ClassDesc { get; set; } }
 
-    public sealed record EntryRow(int TimeTableID, int EntryID, int? BackNo, int RiderAutoID, int HorseAutoID,
-        string? FirstName, string? LastName, string? HorseName, int? ClassNo, string? SubClass);
+    // Class with properties, not a positional record: Dapper maps a record only when every column type matches exactly
+    // (MySQL IFNULL/COALESCE give BIGINT, which broke the read with "matching signature (System.Int64 ...)").
+    public sealed class EntryRow { public int TimeTableID { get; set; } public int EntryID { get; set; } public int? BackNo { get; set; } public int RiderAutoID { get; set; } public int HorseAutoID { get; set; } public string? FirstName { get; set; } public string? LastName { get; set; } public string? HorseName { get; set; } public int? ClassNo { get; set; } public string? SubClass { get; set; } }
 
     public sealed record Entry(int EntryID, int BackNo, int RiderAutoID, string FirstName, string LastName, int HorseAutoID,
         string HorseName, string ClassNo, string[] YardNos);
