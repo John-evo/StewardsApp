@@ -1,5 +1,5 @@
 // Service Worker - EvoStewards. The worker itself is the shared evo-sw.js (evo-pwa-shell). Bump CACHE_NAME on shell deploys.
-const CACHE_NAME = 'stewardsapp-v2-2026-12-09-notes2';
+const CACHE_NAME = 'stewardsapp-v2-2026-12-09-roles1';
 importScripts('evo-sw.js?v=' + encodeURIComponent(CACHE_NAME));
 EvoSW.start({
   cacheName: CACHE_NAME,

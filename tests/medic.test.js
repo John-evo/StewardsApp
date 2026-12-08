@@ -102,6 +102,10 @@ async function signedIn(net, pre) {
     const { w } = await signedIn({ event: { eventNo: 77, desc: 'Test', isTestEvent: true, authorizedScreens: ['medic'] } });
     check('test event: Stewards shown even when only Medic has roles mapped', !hidden(w, 'home-stewards-btn') && !hidden(w, 'home-medic-btn'));
   }
+  {
+    const { w } = await signedIn({ event: { eventNo: 77, desc: 'Test', isTestEvent: true, authorizedScreens: ['stewards'] } });
+    check('test event: every role button shown (Medic too)', !hidden(w, 'home-stewards-btn') && !hidden(w, 'home-medic-btn'));
+  }
 
   // 2. Status pills on the rider list and rider details
   {

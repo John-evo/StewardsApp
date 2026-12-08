@@ -41,6 +41,7 @@ StewardsApp/
   sql/01_stewards_app.sql  tblApps / tblAppScreens / tblAppRoleScreens rows (02_undo.sql)
   sql/03_medic_screen.sql  Medic screen + Medic role (03_medic_screen_undo.sql)
   sql/04_steward_notes.sql tblStewardRiderNotes (04_steward_notes_undo.sql)
+  sql/05_steward_role.sql  Stewards role 2133966562 -> Stewards screen
   tests/                   jsdom tests of the real page (cd tests && npm install && npm test)
   StewardsApi/
     Program.cs             SSM secrets, shared sign-in, /api/event/current, push, OTA, /api/stewards/summary
