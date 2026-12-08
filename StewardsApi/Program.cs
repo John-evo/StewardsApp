@@ -386,6 +386,63 @@ try
         return Results.Ok(new { success = true, eventNo, rider = details });
     }).RequireAuthorization();
 
+    // ==================== STEWARD NOTES ON RIDERS (John, 9 Dec 2026) ====================
+    // Interactions a steward had with a rider: every steward on the event sees them; who wrote / changed each is shown.
+    IResult NotSteward() => Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
+    IResult NotesNotSetUp() => Results.Json(new { success = false, message = "The database is not set up for steward notes yet (sql/04)." }, statusCode: 500);
+
+    // Riders with notes at the event (marker on the lists).
+    app.MapGet("/api/stewards/notes/counts", async (HttpContext http, int eventNo) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenStewards)) return NotSteward();
+        try { return Results.Ok(new { success = true, eventNo, counts = await StewardsNotes.CountsAsync(conn, eventNo) }); }
+        catch (Exception ex) when (StewardsNotes.MissingTable(ex)) { return Results.Ok(new { success = true, eventNo, counts = Array.Empty<object>(), notSetUp = true }); }
+    }).RequireAuthorization();
+
+    // One rider's notes: this event, then other events in the last 12 months. Never cached on the phone.
+    app.MapGet("/api/stewards/notes", async (HttpContext http, int eventNo, int riderAutoID) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenStewards)) return NotSteward();
+        try
+        {
+            var notes = await StewardsNotes.LoadAsync(conn, eventNo, riderAutoID, StewardsAccess.Caller(http.User));
+            http.Response.Headers["Cache-Control"] = "no-store";
+            return Results.Ok(new { success = true, eventNo, riderAutoID, notes });
+        }
+        catch (Exception ex) when (StewardsNotes.MissingTable(ex)) { return NotesNotSetUp(); }
+    }).RequireAuthorization();
+
+    // Add a note (NoteID 0) or change one.
+    app.MapPost("/api/stewards/notes", async (HttpContext http, StewardsNotes.SaveRequest req) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenStewards)) return NotSteward();
+        if (req.RiderAutoID == 0) return Results.Json(new { success = false, message = "Pick the rider." }, statusCode: 400);
+        int caller = StewardsAccess.Caller(http.User);
+        StewardsNotes.SaveResult res;
+        try { res = await StewardsNotes.SaveAsync(conn, req, caller); }
+        catch (Exception ex) when (StewardsNotes.MissingTable(ex)) { return NotesNotSetUp(); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Notes] save failed (event {req.EventNo}, rider {req.RiderAutoID}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not save the note." }, statusCode: 500);
+        }
+        if (!res.Ok) return Results.Json(new { success = false, message = res.Error }, statusCode: 400);
+        if (res.OldText != null)
+            await EvoEditLog.WriteAsync(connectionString, new EvoEditEntry
+            {
+                ActionId = StewardsNotes.ActionNoteEdited, AppCode = StewardsAppCatalog.AppCode, EventNo = req.EventNo, RiderAutoId = caller,
+                TableName = "tblStewardRiderNotes", RecordId = res.NoteID, RowsAffected = 1,
+                Fields = EvoEditLog.Changes(("NoteText", res.OldText, (req.Text ?? "").Trim()))
+            }.WithClient(http));
+        return Results.Ok(new { success = true, noteId = res.NoteID, created = res.Created });
+    }).RequireAuthorization();
+
     // ==================== RIDER FALLS + MEDIC (John, 9 Dec 2026) ====================
     // Everything is kept in tblIncidents_Events (Evo.Common EvoRiderMedical). Stewards add falls outside the competition rings;
     // medics see every fall, record the result with a comment (medic only), and record falls nobody captured.
