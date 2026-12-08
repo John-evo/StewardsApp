@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-09-notes1';
+const APP_VERSION = '2026-12-09-notes2';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -1283,10 +1283,14 @@ function hasScreen(code) {
   const list = Array.isArray(state.authorizedScreens) ? state.authorizedScreens.map(s => String(s).toLowerCase()) : [];
   return list.includes(code);
 }
-/** Stewards button: as before when the server sends no screen list; else only with the stewards screen. */
+/**
+ * Stewards button: with the stewards screen, or when the server sends no screen list. On the test event the list holds only
+ * the screens that have roles mapped (Medic did, Stewards did not, so the button vanished 9 Dec): the test event always
+ * shows Stewards, as the server allows it there.
+ */
 function mayUseStewards() {
   const list = Array.isArray(state.authorizedScreens) ? state.authorizedScreens : [];
-  return !list.length || hasScreen('stewards');
+  return !list.length || hasScreen('stewards') || !!state.isTestEvent;
 }
 function mayUseMedic() { return hasScreen('medic'); }
 
