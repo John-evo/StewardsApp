@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-09-notes2';
+const APP_VERSION = '2026-12-09-roles1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -1292,7 +1292,8 @@ function mayUseStewards() {
   const list = Array.isArray(state.authorizedScreens) ? state.authorizedScreens : [];
   return !list.length || hasScreen('stewards') || !!state.isTestEvent;
 }
-function mayUseMedic() { return hasScreen('medic'); }
+/** Medic button: with the medic screen. The test event shows every role's button, as the other Evo apps do (John, 9 Dec). */
+function mayUseMedic() { return hasScreen('medic') || !!state.isTestEvent; }
 
 function newClientId(prefix) {
   try { if (window.crypto && crypto.randomUUID) return prefix + '-' + crypto.randomUUID(); } catch (_) {}
