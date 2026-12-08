@@ -74,6 +74,7 @@
     <div class="screens" id="screen-chips">
       <button type="button" data-screen="home">Home</button>
       <button type="button" data-screen="stewards">Stewards</button>
+      <button type="button" data-screen="medic">Medic</button>
     </div>
     <div class="jump">
       <a class="j-normal" href="#" data-part="normal">Part 1 · Normal operation</a>
@@ -159,6 +160,7 @@
           <li><a href="#stewards-n3"><span class="num">3</span>Rider details</a></li>
           <li><a href="#stewards-n4"><span class="num">4</span>Timetables</a></li>
           <li><a href="#stewards-n5"><span class="num">5</span>Who is in a class</a></li>
+          <li><a href="#stewards-n6"><span class="num">6</span>Add rider fall</a></li>
           <li class="grp exc">Part 2 · Exceptions</li>
           <li><a href="#stewards-xa"><span class="letter">A</span>A rider is missing from the list</a></li>
           <li><a href="#stewards-xb"><span class="letter">B</span>No signal</a></li>
@@ -166,6 +168,7 @@
           <li><a href="#stewards-xd"><span class="letter">D</span>No yard number shown</a></li>
           <li><a href="#stewards-xe"><span class="letter">E</span>A timetable is missing</a></li>
           <li><a href="#stewards-xf"><span class="letter">F</span>Details will not load, or a phone is missing</a></li>
+          <li><a href="#stewards-xg"><span class="letter">G</span>A fall with no signal, or an emergency</a></li>
         </ul>
       </div>
     </div>
@@ -197,6 +200,17 @@
       </ul>
       <h3 id="stewards-n5"><span class="num">5</span>Who is in a class</h3>
       <p>Tap a class. You see each entry by back number: rider, horse and yard. Classes without horses (exhibition or rider-only classes) say <span class="kbd">No horses</span> and list just the riders. <span class="kbd g">Details</span> opens the rider; <span class="kbd">‹ Timetables</span> goes back.</p>
+      <h3 id="stewards-n6"><span class="num">6</span>Add rider fall</h3>
+      <p>Every fall needs a medic check, including a rider who lands on their feet. Falls in a competition ring are recorded by the scorer; use this for falls <strong>outside the rings</strong>: warm-up, yards, truck park and so on.</p>
+      <ol>
+        <li>Tap <span class="kbd r">+ Add rider fall</span> on the Stewards screen (or <span class="kbd r">+ Add rider fall for this rider</span> on their Details).</li>
+        <li>Find the rider by surname or back number and tap them. Someone not on the entry list (a groom, a helper): tap <span class="kbd">Not on the entry list</span> and type their name.</li>
+        <li>Pick the horse, check the time, and tap where it happened (or type it).</li>
+        <li>Tap how the rider landed: <span class="kbd">Landed on feet</span>, <span class="kbd">Walked away</span>, <span class="kbd">Medic called</span> or <span class="kbd">Unknown</span>. Tick <strong>The horse fell too</strong> if it did.</li>
+        <li>Tick <strong>Medic needed now</strong> when the rider needs a medic straight away: the alert on the medics' phones says URGENT.</li>
+        <li>Tap <span class="kbd r">Save fall</span>. The medics get an alert on their phones.</li>
+      </ol>
+      <p>Riders show a coloured label in the lists: <span class="kbd" style="background:#FEF3C7;color:#92400E">Medic check</span> = a fall not checked yet, <span class="kbd" style="background:#B42318;color:#fff">Stood down today</span> (or another red label) = the medic has not cleared them, <span class="kbd" style="background:#E7F5EC;color:#146C4E">Cleared 10:30</span> = checked and cleared today. The app only warns: the medic has the final say.</p>
     </div>
     <div class="part exc" id="stewards-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
     <div class="sec">
@@ -243,6 +257,90 @@
           <li>On the test event phone numbers are always hidden.</li>
         </ul>
       </div>
+      <div class="exc-card" id="stewards-xg">
+        <h3><span class="letter">G</span>A fall with no signal, or an emergency</h3>
+        <div class="when"><strong>When:</strong> the app says the fall is saved on this phone, or the rider is badly hurt.</div>
+        <ul>
+          <li>With no signal the fall is kept on the phone and sends by itself when signal is back (the yellow line says how many are waiting). The medics are <strong>not</strong> alerted until then: use the radio or phone.</li>
+          <li>In an emergency use the radio or call 111 first. Record the fall afterwards.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
+  </section>
+  <!-- ============================== MEDIC ============================== -->
+  <section class="screen-help" data-screen="medic" data-title="Medic">
+    <div class="sec">
+      <div class="card" style="background:#fff;">
+        <div style="font-weight:800;font-size:15px;">Contents</div>
+        <ul class="toc">
+          <li class="grp normal">Part 1 · Normal operation</li>
+          <li><a href="#medic-n1"><span class="num">1</span>Fall alerts</a></li>
+          <li><a href="#medic-n2"><span class="num">2</span>The Medic screen</a></li>
+          <li><a href="#medic-n3"><span class="num">3</span>Record the check</a></li>
+          <li><a href="#medic-n4"><span class="num">4</span>Rider came to me</a></li>
+          <li><a href="#medic-n5"><span class="num">5</span>Concussion, hospital and ESNZ</a></li>
+          <li class="grp exc">Part 2 · Exceptions</li>
+          <li><a href="#medic-xa"><span class="letter">A</span>Clearing a rider who was stood down</a></li>
+          <li><a href="#medic-xb"><span class="letter">B</span>The fall is already recorded</a></li>
+          <li><a href="#medic-xc"><span class="letter">C</span>No signal</a></li>
+          <li><a href="#medic-xd"><span class="letter">D</span>"You are not a medic on this event"</a></li>
+          <li><a href="#medic-xe"><span class="letter">E</span>Red "ESNZ blue card"</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="part normal" id="medic-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>Every fall needs a medic check. You have the final say; the apps only warn officials.</p></div>
+    <div class="sec">
+      <h3 id="medic-n1"><span class="num">1</span>Fall alerts</h3>
+      <p>From Home tap <span class="kbd r">Medic</span>. The first time, tap <span class="kbd">Turn on</span> in the blue box and allow notifications. Your phone then tells you each time a fall is recorded (by a scorer or a steward). Tapping the alert opens the Medic screen.</p>
+      <h3 id="medic-n2"><span class="num">2</span>The Medic screen</h3>
+      <ul>
+        <li><span class="kbd">Needs check</span>: falls nobody has checked yet. Work through these.</li>
+        <li><span class="kbd">Today</span>: every fall and check today, with where, how the rider landed, and who recorded it.</li>
+        <li><span class="kbd">Not cleared</span>: riders stood down, with concussion, or referred.</li>
+        <li><span class="kbd">Riders</span>: every rider at the event; search by surname or back number.</li>
+      </ul>
+      <p>The list updates every minute; <span class="kbd">Refresh</span> updates it now.</p>
+      <h3 id="medic-n3"><span class="num">3</span>Record the check</h3>
+      <ol>
+        <li>Tap the fall (or the rider). The rider sheet opens with their contacts (rider, after-hours contact, and the account holder for under 18s) and their falls and checks from this event and the last 12 months.</li>
+        <li>Check <strong>Which fall</strong> is right. Pick <span class="kbd">No fall recorded: check only</span> for a check with no fall.</li>
+        <li>Tap the outcome: <span class="kbd">Cleared to ride</span>, <span class="kbd">Stood down today</span>, <span class="kbd">Stood down for event</span>, <span class="kbd">Concussion (blue card, 21 days)</span> or <span class="kbd">Referred to hospital / GP</span>.</li>
+        <li>Add a comment if you want. <strong>Only medics see comments</strong>; officials only see the coloured label.</li>
+        <li>Tap <span class="kbd">Save check</span>.</li>
+      </ol>
+      <h3 id="medic-n4"><span class="num">4</span>Rider came to me</h3>
+      <p>For a fall nobody recorded: tap <span class="kbd r">+ Rider came to me</span>, find the rider, fill in when, where and how they landed, then tap your result (or <span class="kbd">Check later</span>) and <span class="kbd r">Save fall</span>. The fall and your check are saved together.</p>
+      <h3 id="medic-n5"><span class="num">5</span>Concussion, hospital and ESNZ</h3>
+      <p>For a concussion or a hospital referral, tell the Sport Manager and complete the ESNZ online incident report, then tap <span class="kbd">Mark ESNZ told</span> on that fall. ESNZ sets the blue card itself; this app never does.</p>
+    </div>
+    <div class="part exc" id="medic-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
+    <div class="sec">
+      <div class="exc-card" id="medic-xa">
+        <h3><span class="letter">A</span>Clearing a rider who was stood down</h3>
+        <div class="when"><strong>When:</strong> the app says "Add a comment to clear them".</div>
+        <p>A rider who is red needs a comment to be cleared, for example "GP clearance letter seen". Type it and save again.</p>
+      </div>
+      <div class="exc-card" id="medic-xb">
+        <h3><span class="letter">B</span>The fall is already recorded</h3>
+        <div class="when"><strong>When:</strong> Rider came to me shows "Already recorded".</div>
+        <p>Someone recorded a fall for this rider in the last 2 hours. If it is the same fall, tap <span class="kbd">Record check on that fall</span> instead of saving a second one.</p>
+      </div>
+      <div class="exc-card" id="medic-xc">
+        <h3><span class="letter">C</span>No signal</h3>
+        <div class="when"><strong>When:</strong> the app says a check or fall is waiting to send.</div>
+        <p>It is kept on the phone and sends by itself when signal is back. Contacts and history need signal.</p>
+      </div>
+      <div class="exc-card" id="medic-xd">
+        <h3><span class="letter">D</span>"You are not a medic on this event"</h3>
+        <div class="when"><strong>When:</strong> the Medic screen shows this message.</div>
+        <p>The secretary has not listed you with the Medic role for this event. Ask them to add you, then tap <span class="kbd">Refresh</span>.</p>
+      </div>
+      <div class="exc-card" id="medic-xe">
+        <h3><span class="letter">E</span>Red "ESNZ blue card"</h3>
+        <div class="when"><strong>When:</strong> a rider shows ESNZ blue card.</div>
+        <p>ESNZ has this rider on a blue card. Only ESNZ can lift it; a check in this app does not change it.</p>
+      </div>
     </div>
     <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
   </section>
@@ -257,7 +355,8 @@
   // App screen -> help screen. The app passes ?screen=<app screen id or help key>.
   var SCREEN_KEYS = {
     home: 'home', 'screen-home': 'home',
-    stewards: 'stewards', 'screen-stewards': 'stewards'
+    stewards: 'stewards', 'screen-stewards': 'stewards',
+    medic: 'medic', 'screen-medic': 'medic', medicrider: 'medic'
   };
   var current = '';
 

@@ -1,5 +1,5 @@
 // Service Worker - EvoStewards. The worker itself is the shared evo-sw.js (evo-pwa-shell). Bump CACHE_NAME on shell deploys.
-const CACHE_NAME = 'stewardsapp-v2-2026-12-08-details2';
+const CACHE_NAME = 'stewardsapp-v2-2026-12-09-medic1';
 importScripts('evo-sw.js?v=' + encodeURIComponent(CACHE_NAME));
 EvoSW.start({
   cacheName: CACHE_NAME,
@@ -49,7 +49,9 @@ self.addEventListener('push', (event) => {
 
   let openUrl = './StewardsApp.html';
   try {
-    const u = new URL('./StewardsApp.html', self.location.href);
+    // Fall alerts carry url "StewardsApp.html?screen=medic": open the Medic screen.
+    const given = data && (data.url || data.Url);
+    const u = new URL(given && /^StewardsApp\.html/.test(String(given)) ? String(given) : './StewardsApp.html', self.location.href);
     if (eventNo) u.searchParams.set('eventNo', String(eventNo));
     openUrl = u.pathname + u.search + u.hash;
   } catch (_) {}

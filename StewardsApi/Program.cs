@@ -153,6 +153,8 @@ try
         DefaultBody = "New update from event officials."
     });
     builder.Services.AddSingleton(pushService);
+    // Fall alerts to medics (the SJ API sends them too, to the same EvoStewards subscriptions).
+    EvoMedicAlerts.Configure(connectionString, vapidPublic, vapidPrivate);
 
     // === Session tokens (identity only; each endpoint still checks the role on the event) ===
     var evoTokens = builder.AddEvoJwtAuthentication(new EvoJwtOptions
@@ -343,7 +345,8 @@ try
     {
         await using var conn = new MySqlConnection(connectionString);
         await conn.OpenAsync();
-        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenStewards))
+        // Medics use the same rider list ("Rider came to me", Riders tab).
+        if (!await MayStewardOrMedicAsync(conn, http, eventNo))
             return Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
         var riders = await StewardsRiders.LoadAsync(conn, eventNo);
         return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, riders });
@@ -383,6 +386,206 @@ try
         return Results.Ok(new { success = true, eventNo, rider = details });
     }).RequireAuthorization();
 
+    // ==================== RIDER FALLS + MEDIC (John, 9 Dec 2026) ====================
+    // Everything is kept in tblIncidents_Events (Evo.Common EvoRiderMedical). Stewards add falls outside the competition rings;
+    // medics see every fall, record the result with a comment (medic only), and record falls nobody captured.
+
+    async Task<bool> MayStewardOrMedicAsync(MySqlConnection c, HttpContext http, int eventNo)
+        => await StewardsAccess.MayUseScreenAsync(c, http.User, eventNo, StewardsAppCatalog.ScreenStewards)
+           || await StewardsAccess.MayUseScreenAsync(c, http.User, eventNo, StewardsAppCatalog.ScreenMedic);
+
+    // Coloured pills (labels only, no comments): any steward or medic on the event.
+    app.MapEvoMedicalStatus(connectionString, MayStewardOrMedicAsync);
+
+    IResult NotMedic() => Results.Json(new { success = false, message = "You are not a medic on this event." }, statusCode: 403);
+
+    // Medic screen: every fall (and check) at the event, newest first, with the rider's current status. No comments.
+    app.MapGet("/api/medic/falls", async (HttpContext http, int eventNo) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenMedic)) return NotMedic();
+        try
+        {
+            var falls = await StewardsMedic.LoadFallsAsync(conn, eventNo);
+            var statuses = await EvoRiderMedical.LoadStatusesAsync(conn, eventNo);
+            return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, falls, statuses });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Medic] falls read failed (event {eventNo}): {ex}");
+            var setUp = EvoRiderMedical.MissingSchema(ex);
+            return Results.Json(new { success = false, message = setUp ? "The database is not set up for medic checks yet (sql/004)." : "The server could not read the falls." }, statusCode: 500);
+        }
+    }).RequireAuthorization();
+
+    // Medic rider sheet: contact details, falls and checks (this event + last 12 months) WITH medic comments. Never cached.
+    app.MapGet("/api/medic/rider", async (HttpContext http, int eventNo, int riderAutoID) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenMedic)) return NotMedic();
+        int testEventNo = await EffectiveTestEventNoAsync();
+        bool isTestEvent = testEventNo > 0 && eventNo == testEventNo;
+        try
+        {
+            var details = await StewardsRiderDetails.LoadAsync(conn, eventNo, riderAutoID, isTestEvent, EventWindow.Today);
+            var history = await StewardsMedic.LoadRiderHistoryAsync(conn, eventNo, riderAutoID);
+            var status = (await EvoRiderMedical.LoadStatusesForRidersAsync(conn, eventNo, new[] { riderAutoID })).FirstOrDefault();
+            http.Response.Headers["Cache-Control"] = "no-store";
+            return Results.Ok(new { success = true, eventNo, riderAutoID, rider = details, history, status });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Medic] rider read failed (event {eventNo}, rider {riderAutoID}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not read this rider." }, statusCode: 500);
+        }
+    }).RequireAuthorization();
+
+    // Report a fall: stewards ("Add rider fall", outside the competition rings) and medics ("Rider came to me", optionally with the
+    // result in the same save). Alerts the medics unless a medic saved it with the result.
+    app.MapPost("/api/stewards/fall", async (HttpContext http, StewardsMedic.FallRequest req) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        int caller = StewardsAccess.Caller(http.User);
+        bool isMedic = await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenMedic);
+        bool isSteward = isMedic || await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenStewards);
+        if (!isSteward) return Results.Json(new { success = false, message = "You are not a steward or medic on this event." }, statusCode: 403);
+        if (req.StatusID != 0 && !isMedic) return NotMedic();
+        if (req.RiderAutoID == 0 && string.IsNullOrWhiteSpace(req.PersonName))
+            return Results.Json(new { success = false, message = "Pick the rider, or type the person's name." }, statusCode: 400);
+        if (req.StatusID != 0 && !EvoRiderMedical.IsValidStatus(req.StatusID))
+            return Results.Json(new { success = false, message = "Pick an outcome." }, statusCode: 400);
+
+        var entry = await StewardsMedic.PickEntryAsync(conn, req.EventNo, req.RiderAutoID, req.HorseAutoID);
+        if (entry is { EntryID: -1 })
+            return Results.Json(new { success = false, message = "This rider is not entered at this event." }, statusCode: 404);
+
+        var nowNz = EventWindow.Now;
+        var comment = (req.Comment ?? "").Trim();
+        if (req.RiderAutoID == 0) comment = ("Person: " + req.PersonName!.Trim() + (comment.Length > 0 ? ". " + comment : "")).Trim();
+        int severity = req.Severity is >= 1 and <= 4 ? req.Severity : EvoRiderMedical.SeverityUnknown;
+        var fall = new EvoRiderMedical.FallReport
+        {
+            EventNo = req.EventNo, RiderAutoID = req.RiderAutoID, HorseAutoID = req.HorseAutoID, EntryID = entry?.EntryID ?? 0,
+            TimeTableID = req.TimeTableID, IncidentType = req.HorseFell ? EvoRiderMedical.TypeRiderAndHorseFall : EvoRiderMedical.TypeRiderFall,
+            Severity = severity, IncidentTimeNz = StewardsMedic.ParseTimeNz(req.TimeNz, nowNz),
+            LocationText = string.IsNullOrWhiteSpace(req.LocationText) ? "Not in a ring" : req.LocationText, Comment = comment,
+            Source = isMedic && (req.FromMedicScreen || req.StatusID != 0) ? "Medic" : "Stewards",
+            ReportedByRiderAutoID = caller, ClientIncidentId = req.ClientIncidentId
+        };
+
+        int incidentId; bool created;
+        EvoRiderMedical.CheckResult? check = null;
+        try
+        {
+            await using var tx = await conn.BeginTransactionAsync();
+            (incidentId, created) = await EvoRiderMedical.RecordFallAsync(conn, fall, tx);
+            if (req.StatusID != 0 && req.RiderAutoID != 0)
+            {
+                check = await EvoRiderMedical.RecordCheckAsync(conn, new EvoRiderMedical.CheckReport
+                {
+                    EventNo = req.EventNo, RiderAutoID = req.RiderAutoID, IncidentID = incidentId, StatusID = req.StatusID,
+                    Comment = req.MedicComment, CheckedByRiderAutoID = caller, ClientCheckId = req.ClientCheckId
+                }, tx);
+                if (!check.Ok)
+                {
+                    await tx.RollbackAsync();
+                    return Results.Json(new { success = false, message = check.Error }, statusCode: 400);
+                }
+            }
+            await tx.CommitAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Medic] fall save failed (event {req.EventNo}, rider {req.RiderAutoID}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not save the fall." }, statusCode: 500);
+        }
+
+        if (created)
+        {
+            await EvoEditLog.WriteAsync(connectionString, new EvoEditEntry
+            {
+                ActionId = EvoEditActions.FallReported, AppCode = StewardsAppCatalog.AppCode, EventNo = req.EventNo, TimeTableId = req.TimeTableID,
+                EntryId = fall.EntryID == 0 ? null : fall.EntryID, BackNo = entry?.BackNo, RiderAutoId = caller, TableName = "tblIncidents_Events",
+                RecordId = incidentId, RowsAffected = 1, Reason = fall.Source + (req.MedicNeededNow ? " (medic needed now)" : ""),
+                Fields = EvoEditLog.Changes(("RiderAutoID", null, req.RiderAutoID), ("IncidentSubType", null, severity), ("LocationText", null, fall.LocationText))
+            }.WithClient(http));
+            if (check is { Saved: true })
+                await EvoEditLog.WriteAsync(connectionString, new EvoEditEntry
+                {
+                    ActionId = EvoEditActions.MedicCheckRecorded, AppCode = StewardsAppCatalog.AppCode, EventNo = req.EventNo, RiderAutoId = caller,
+                    TableName = "tblIncidents_Events", RecordId = incidentId, RowsAffected = 1,
+                    Fields = EvoEditLog.Changes(("MedicStatusID", null, req.StatusID))
+                });
+            if (req.StatusID == 0 && !req.FromMedicScreen)
+            {
+                int testNo = await EffectiveTestEventNoAsync();
+                var (title, body) = EvoMedicAlerts.FallText(entry?.BackNo ?? 0, fall.LocationText, severity,
+                    req.MedicNeededNow || severity == EvoRiderMedical.SeverityMedicCalled);
+                _ = EvoMedicAlerts.NotifyMedicsAsync(req.EventNo, title, body,
+                    new { url = "StewardsApp.html?screen=medic", type = "fall", incidentId, eventNo = req.EventNo }, testNo > 0 && req.EventNo == testNo);
+            }
+        }
+        return Results.Ok(new { success = true, incidentId, created, checkSaved = check?.Saved ?? false, standDownUntilNz = check?.StandDownUntilNz });
+    }).RequireAuthorization();
+
+    // Medic records (or changes) the result on a fall. IncidentID 0 = a check with no fall recorded.
+    app.MapPost("/api/medic/check", async (HttpContext http, EvoRiderMedical.CheckReport req) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenMedic)) return NotMedic();
+        int caller = StewardsAccess.Caller(http.User);
+        req.CheckedByRiderAutoID = caller;
+        EvoRiderMedical.CheckResult res;
+        try { res = await EvoRiderMedical.RecordCheckAsync(conn, req); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Medic] check save failed (event {req.EventNo}, rider {req.RiderAutoID}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not save the check." }, statusCode: 500);
+        }
+        if (!res.Ok) return Results.Json(new { success = false, message = res.Error }, statusCode: 400);
+        if (res.Saved)
+            await EvoEditLog.WriteAsync(connectionString, new EvoEditEntry
+            {
+                ActionId = EvoEditActions.MedicCheckRecorded, AppCode = StewardsAppCatalog.AppCode, EventNo = req.EventNo, RiderAutoId = caller,
+                TableName = "tblIncidents_Events", RecordId = res.IncidentId, RowsAffected = 1,
+                Fields = EvoEditLog.Changes(("MedicStatusID", res.Before?.MedicStatusID, req.StatusID),
+                    ("StandDownUntilUtc", res.Before?.StandDownUntilUtc, res.StandDownUntilNz.HasValue ? EventWindow.NzToUtc(res.StandDownUntilNz.Value) : null))
+            }.WithClient(http));
+        return Results.Ok(new { success = true, incidentId = res.IncidentId, saved = res.Saved, standDownUntilNz = res.StandDownUntilNz });
+    }).RequireAuthorization();
+
+    // Medic ticks "ESNZ notified" (Sport Manager told + ESNZ online incident report done) on a fall.
+    app.MapPost("/api/medic/esnz", async (HttpContext http, StewardsMedicEsnzRequest req) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenMedic)) return NotMedic();
+        int n;
+        try
+        {
+            n = await Dapper.SqlMapper.ExecuteAsync(conn, @"
+UPDATE tblIncidents_Events SET ESNZNotified = @v, ESNZNotifiedAtUtc = IF(@v = 1, UTC_TIMESTAMP(), NULL)
+WHERE AutoID = @id AND EventNo = @ev", new { v = req.Notified ? 1 : 0, id = req.IncidentID, ev = req.EventNo });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Medic] ESNZ tick failed: {ex.Message}");
+            return Results.Json(new { success = false, message = "The server could not save that." }, statusCode: 500);
+        }
+        if (n == 0) return Results.Json(new { success = false, message = "That fall was not found at this event." }, statusCode: 404);
+        await EvoEditLog.WriteAsync(connectionString, new EvoEditEntry
+        {
+            ActionId = EvoEditActions.MedicEsnzNotified, AppCode = StewardsAppCatalog.AppCode, EventNo = req.EventNo,
+            RiderAutoId = StewardsAccess.Caller(http.User), TableName = "tblIncidents_Events", RecordId = req.IncidentID, RowsAffected = 1,
+            Fields = EvoEditLog.Changes(("ESNZNotified", null, req.Notified))
+        }.WithClient(http));
+        return Results.Ok(new { success = true });
+    }).RequireAuthorization();
+
     // ==================== PUSH ====================
     app.MapEvoPush(pushService);
 
@@ -397,4 +600,12 @@ catch (Exception ex)
     Console.Error.WriteLine(ex.ToString());
     Console.Error.WriteLine("Check: appsettings.json exists (copy appsettings.template.json), the app pool can read SSM /evo/*, and the logs folder is writable.");
     throw;
+}
+
+/// <summary>POST /api/medic/esnz body.</summary>
+public sealed class StewardsMedicEsnzRequest
+{
+    public int EventNo { get; set; }
+    public int IncidentID { get; set; }
+    public bool Notified { get; set; }
 }
