@@ -22,6 +22,9 @@ bundle id `nz.evoevents.stewards`.
   (`GET /api/medic/rider`), record the check (`POST /api/medic/check`), ESNZ tick (`POST /api/medic/esnz`), **Rider came
   to me** (fall + check in one save, duplicate warning for falls in the last 2 hours). No-signal outbox on the phone.
   SQL: evo-server-common `sql/004_rider_medical.sql`, then `sql/03_medic_screen.sql` (Medic role 1051926308).
+- Steward notes on riders (9 Dec 2026, `tblStewardRiderNotes`, `sql/04_steward_notes.sql`): on rider details, every steward
+  sees them with who wrote / changed each; add and edit with keyboard or voice (as XC: browser speech recognition, store app
+  `@capgo/capacitor-speech-recognition`); marker on rider and class lists (`GET /api/stewards/notes/counts`). Edits log 6010.
 - Help per screen (`wwwroot/training/Stewards_Help.html`, Part 1 normal operation, Part 2 exceptions).
 - Store groundwork: `capacitor.config.ts`, `package.json` (Capacitor 8.5.2, same versions as SJ), `index.html`
   entry page (tells the OTA updater the bundle loaded), safe-area CSS, Android Back via `evo-native.js`,
@@ -37,6 +40,7 @@ StewardsApp/
   capacitor.config.ts, package.json, tailwind.config.js, tailwind-src.css
   sql/01_stewards_app.sql  tblApps / tblAppScreens / tblAppRoleScreens rows (02_undo.sql)
   sql/03_medic_screen.sql  Medic screen + Medic role (03_medic_screen_undo.sql)
+  sql/04_steward_notes.sql tblStewardRiderNotes (04_steward_notes_undo.sql)
   tests/                   jsdom tests of the real page (cd tests && npm install && npm test)
   StewardsApi/
     Program.cs             SSM secrets, shared sign-in, /api/event/current, push, OTA, /api/stewards/summary

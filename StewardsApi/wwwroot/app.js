@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-09-medic1';
+const APP_VERSION = '2026-12-09-notes1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -657,6 +657,7 @@ function renderRiderList() {
       + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(riderDisplayName(r)) + '</div>'
       + '<div class="flex flex-wrap gap-1 mt-1">'
       + medPill(id)
+      + noteChip(id)
       + backs.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
       + yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
       + '</div>'
@@ -722,6 +723,7 @@ window.openStewards = function () {
   renderOutboxNotes();
   flushOutbox();
   loadMedStatus();
+  loadNoteCounts();
   startMedPoll();
 };
 
@@ -758,6 +760,7 @@ window.openRiderDetails = function (riderAutoID, from, fallback) {
   riderDetails.error = '';
   renderRiderDetails();
   renderRiderMed();
+  openRiderNotesFor(id);
   showScreen('rider');
   try {
     if (!window._fromPopState) history.pushState({ screen: 'rider', ts: Date.now() }, '', screenHistoryUrl('rider'));
@@ -876,6 +879,7 @@ function renderRiderDetails() {
 }
 
 window.closeRiderDetails = function () {
+  stopVoiceIfRunning();
   if (stewards.detailsFrom === 'class' && ttState.selectedId) {
     stewards.detailsFrom = 'stewards';
     showScreen('class');
@@ -1213,7 +1217,7 @@ function renderClassScreen() {
     return '<div class="card p-3 flex items-center gap-3" data-entry="' + entityId(ttField(e, 'EntryID')) + '">'
       + '<div class="bn-badge">' + (bn ? bn : '–') + '</div>'
       + '<div class="flex-1 min-w-0">'
-      + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(name) + (riderId && medStatusOf(riderId) ? ' ' + medPill(riderId) : '') + '</div>'
+      + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(name) + (riderId && medStatusOf(riderId) ? ' ' + medPill(riderId) : '') + (riderId && noteCount(riderId) ? ' ' + noteChip(riderId) : '') + '</div>'
       + (horseLine ? '<div class="text-[13px] ' + (horseId ? 'text-[#4A4943]' : 'text-[#6B6A65] italic') + ' truncate">' + escapeHtml(horseLine) + '</div>' : '')
       + (yards.length ? '<div class="flex flex-wrap gap-1 mt-1">' + yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('') + '</div>' : '')
       + '</div>'
@@ -1384,6 +1388,7 @@ function startMedPoll() {
   medState.timer = setInterval(() => {
     if (document.visibilityState === 'hidden' || isHomeScreenActive()) return;
     loadMedStatus();
+    if (getStewardsScreen() !== 'medic' && getStewardsScreen() !== 'medicrider') loadNoteCounts();
     if (getStewardsScreen() === 'medic') loadMedicFalls();
   }, MED_POLL_MS);
 }
@@ -1409,7 +1414,9 @@ function renderOutboxNotes() {
   const mine = a.filter(x => entityId(x.eventNo) === eventNo);
   const falls = mine.filter(x => x.kind === 'fall').length;
   const checks = mine.filter(x => x.kind === 'check' || x.kind === 'esnz').length;
+  const notes = mine.filter(x => x.kind === 'note').length;
   const parts = [];
+  if (notes) parts.push(notes + (notes === 1 ? ' note' : ' notes'));
   if (falls) parts.push(falls + (falls === 1 ? ' fall' : ' falls'));
   if (checks) parts.push(checks + (checks === 1 ? ' check' : ' checks'));
   const text = parts.length ? parts.join(' and ') + ' waiting to send (no signal). It sends by itself when signal is back.' : '';
@@ -1453,6 +1460,8 @@ async function flushOutbox() {
   }
   if (failed.length) { try { alert('Could not send:\n' + failed.join('\n')); } catch (_) {} }
   if (sent) {
+    loadNoteCounts();
+    if (getStewardsScreen() === 'rider' && riderNotes.riderAutoID) loadRiderNotes(riderNotes.riderAutoID);
     loadMedStatus();
     if (getStewardsScreen() === 'medic') loadMedicFalls();
   }
@@ -2148,6 +2157,334 @@ try {
     });
   }
 } catch (_) {}
+
+// --------------- Steward notes on riders (John, 9 Dec 2026) ---------------
+// A steward's interaction with a rider, saved against the rider at the event and seen by every steward. Who wrote it (and who
+// last changed it) is shown. Rider lists show a marker when a rider has notes. The note box takes typing or voice (as XC).
+
+const NOTE_COUNTS_KEY = 'stewards_notecounts_v1_';
+const noteState = { eventNo: 0, byRider: {}, loading: false };
+const riderNotes = { riderAutoID: 0, list: [], loading: false, error: '', editing: null, msg: '', saving: false };
+
+function noteCount(riderAutoID) {
+  const id = entityId(riderAutoID);
+  return id ? Number(noteState.byRider[id] || 0) : 0;
+}
+
+function noteChip(riderAutoID) {
+  const n = noteCount(riderAutoID);
+  return n ? '<span class="chip chip-note" data-notes="' + n + '">✎ ' + n + (n === 1 ? ' note' : ' notes') + '</span>' : '';
+}
+
+function applyNoteCounts(list) {
+  const by = {};
+  (list || []).forEach(c => { const id = entityId(detField(c, 'RiderAutoID')); if (id) by[id] = Number(detField(c, 'Count') || 0); });
+  noteState.byRider = by;
+}
+
+async function loadNoteCounts() {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  if (noteState.eventNo !== eventNo) {
+    noteState.eventNo = eventNo;
+    noteState.byRider = {};
+    try { const c = JSON.parse(localStorage.getItem(NOTE_COUNTS_KEY + eventNo) || 'null'); if (c) applyNoteCounts(c); } catch (_) {}
+  }
+  if (noteState.loading || !isNetworkOnline() || !mayUseStewards()) return;
+  noteState.loading = true;
+  try {
+    const res = await apiFetch('/api/stewards/notes/counts?eventNo=' + encodeURIComponent(eventNo));
+    if (entityId(state.session && state.session.eventNo) !== eventNo) return;
+    const list = Array.isArray(res && res.counts) ? res.counts : [];
+    applyNoteCounts(list);
+    try { localStorage.setItem(NOTE_COUNTS_KEY + eventNo, JSON.stringify(list)); } catch (_) {}
+  } catch (e) {
+    console.warn('[Notes] counts failed', e);
+  } finally {
+    noteState.loading = false;
+    rerenderMedPills();
+  }
+}
+window.loadNoteCounts = loadNoteCounts;
+
+async function loadRiderNotes(id) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo) || !id) return;
+  riderNotes.loading = true;
+  renderRiderNotes();
+  try {
+    const res = await apiFetch('/api/stewards/notes?eventNo=' + encodeURIComponent(eventNo) + '&riderAutoID=' + encodeURIComponent(id));
+    if (riderNotes.riderAutoID !== id) return;
+    riderNotes.list = Array.isArray(res && res.notes) ? res.notes : [];
+    riderNotes.error = '';
+    const here = riderNotes.list.filter(n => detField(n, 'ThisEvent')).length;
+    if (here) noteState.byRider[id] = here; else delete noteState.byRider[id];
+  } catch (e) {
+    if (riderNotes.riderAutoID !== id) return;
+    const st = Number(e && e.status) || 0;
+    riderNotes.error = st ? ((e.data && e.data.message) || 'Could not load the notes.') : 'No signal: notes need signal. You can still add a note; it sends when signal is back.';
+  } finally {
+    if (riderNotes.riderAutoID === id) { riderNotes.loading = false; renderRiderNotes(); }
+  }
+}
+
+function openRiderNotesFor(id) {
+  riderNotes.riderAutoID = entityId(id);
+  riderNotes.list = [];
+  riderNotes.error = '';
+  riderNotes.editing = null;
+  riderNotes.msg = '';
+  renderRiderNotes();
+  loadRiderNotes(riderNotes.riderAutoID);
+}
+
+function noteWhen(nz) {
+  const s = String(nz || '');
+  if (!s) return '';
+  const day = s.slice(0, 10);
+  const time = s.slice(11, 16);
+  return (day === nzTodayKey() ? 'Today' : formatDayKey(day, true)) + ' ' + time;
+}
+
+function pendingNotesFor(id) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  return readOutbox().filter(x => x.kind === 'note' && entityId(x.eventNo) === eventNo && entityId(x.body && x.body.RiderAutoID) === id);
+}
+
+function renderRiderNotes() {
+  const el = document.getElementById('rider-notes');
+  if (!el) return;
+  const id = riderNotes.riderAutoID;
+  const here = riderNotes.list.filter(n => detField(n, 'ThisEvent'));
+  const other = riderNotes.list.filter(n => !detField(n, 'ThisEvent'));
+  const pending = pendingNotesFor(id);
+  const prev = document.getElementById('note-box');
+  const typed = prev ? prev.value : null;
+  const html = [];
+  html.push('<div class="flex items-center gap-2"><div class="det-h flex-1" style="margin:0">Steward notes' + (here.length ? ' (' + here.length + ')' : '') + '</div>'
+    + (riderNotes.editing ? '' : '<button type="button" id="note-add-btn" class="note-btn" style="background:#1E3A5F" onclick="startRiderNote(0)">+ Add note</button>') + '</div>');
+  if (riderNotes.editing) {
+    const ed = riderNotes.editing;
+    html.push('<div id="note-editor" class="mt-2">'
+      + '<div class="f-label" style="margin-top:4px">' + (ed.noteId ? 'Change note' : 'New note') + '</div>'
+      + '<textarea id="note-box" class="f-input" rows="4" placeholder="Tap to type or use Voice">' + escapeHtml(ed.text || '') + '</textarea>'
+      + (riderNotes.msg ? '<div id="note-msg" class="text-[13px] font-semibold text-[#B42318] mt-1">' + escapeHtml(riderNotes.msg) + '</div>' : '')
+      + '<div class="flex gap-2 mt-2">'
+      + '<button type="button" id="note-save-btn" class="note-btn flex-1" style="background:#1E3A5F" onclick="saveRiderNote()"' + (riderNotes.saving ? ' disabled' : '') + '>' + (riderNotes.saving ? 'Saving…' : 'Save note') + '</button>'
+      + '<button type="button" id="note-voice-btn" class="note-btn flex-1" style="background:#146C4E" onclick="startVoiceToText(\'note-box\', \'note-voice-btn\')">Voice</button>'
+      + '<button type="button" class="note-btn" style="background:#6B6A65" onclick="cancelRiderNote()">Cancel</button>'
+      + '</div></div>');
+  }
+  if (riderNotes.loading && !riderNotes.list.length) html.push('<div class="det-none mt-2">Loading notes…</div>');
+  if (riderNotes.error) html.push('<div class="text-[12px] text-amber-900 mt-2">' + escapeHtml(riderNotes.error) + '</div>');
+  pending.forEach(p => {
+    html.push('<div class="note-item" data-note-pending="1"><div class="note-text">' + escapeHtml(String(p.body.Text || '')) + '</div>'
+      + '<div class="note-meta">Waiting to send (no signal)</div></div>');
+  });
+  const item = (n) => {
+    const nid = entityId(detField(n, 'NoteID'));
+    const upd = String(detField(n, 'UpdatedBy') || '');
+    const thisEvent = !!detField(n, 'ThisEvent');
+    return '<div class="note-item" data-note="' + nid + '">'
+      + '<div class="note-text">' + escapeHtml(String(detField(n, 'Text') || '')) + '</div>'
+      + '<div class="note-meta flex items-center gap-2"><div class="flex-1">'
+      + '<b>' + escapeHtml(String(detField(n, 'CreatedBy') || '')) + '</b> · ' + escapeHtml(noteWhen(detField(n, 'CreatedAtNz')))
+      + (upd ? '<br>Changed by ' + escapeHtml(upd) + ' · ' + escapeHtml(noteWhen(detField(n, 'UpdatedAtNz'))) : '')
+      + (!thisEvent ? '<br><span class="chip chip-yard">' + escapeHtml(String(detField(n, 'EventDesc') || 'Another event')) + '</span>' : '')
+      + '</div>'
+      + (thisEvent && !riderNotes.editing ? '<button type="button" class="opt-btn" data-edit-note="' + nid + '" onclick="startRiderNote(' + nid + ')">Edit</button>' : '')
+      + '</div></div>';
+  };
+  if (here.length) html.push('<div class="mt-1">' + here.map(item).join('') + '</div>');
+  else if (!riderNotes.loading && !pending.length && !riderNotes.error) html.push('<div class="det-none mt-2">No notes for this rider at this event.</div>');
+  if (other.length) html.push('<div class="f-label">Other events (last 12 months)</div><div>' + other.map(item).join('') + '</div>');
+  el.innerHTML = html.join('');
+  const box = document.getElementById('note-box');
+  if (box && typed != null) box.value = typed;
+}
+
+window.startRiderNote = function (noteId) {
+  const nid = entityId(noteId);
+  const n = nid ? riderNotes.list.find(x => entityId(detField(x, 'NoteID')) === nid) : null;
+  riderNotes.editing = { noteId: nid, text: n ? String(detField(n, 'Text') || '') : '', clientId: newClientId('note') };
+  riderNotes.msg = '';
+  renderRiderNotes();
+  const box = document.getElementById('note-box');
+  if (box) { try { box.focus(); } catch (_) {} }
+};
+
+window.cancelRiderNote = function () {
+  stopVoiceIfRunning();
+  riderNotes.editing = null;
+  riderNotes.msg = '';
+  renderRiderNotes();
+};
+
+window.saveRiderNote = async function () {
+  if (riderNotes.saving || !riderNotes.editing) return;
+  const box = document.getElementById('note-box');
+  const text = box ? box.value.trim() : '';
+  if (!text) { riderNotes.msg = 'Type the note first (or use Voice).'; renderRiderNotes(); return; }
+  stopVoiceIfRunning();
+  const id = riderNotes.riderAutoID;
+  const eventNo = entityId(state.session && state.session.eventNo);
+  const ed = riderNotes.editing;
+  const body = { EventNo: eventNo, RiderAutoID: id, NoteID: ed.noteId || 0, Text: text, ClientNoteId: ed.noteId ? null : ed.clientId };
+  riderNotes.saving = true;
+  renderRiderNotes();
+  const out = await postOrQueue('note', '/api/stewards/notes', body, 'Note');
+  riderNotes.saving = false;
+  if (!out.ok) { riderNotes.msg = out.error; renderRiderNotes(); return; }
+  riderNotes.editing = null;
+  riderNotes.msg = '';
+  if (box) box.value = '';
+  if (out.queued) {
+    if (!ed.noteId) noteState.byRider[id] = noteCount(id) + 1;
+    renderRiderNotes();
+  } else {
+    await loadRiderNotes(id);
+  }
+  renderOutboxNotes();
+};
+
+// ----- Voice to text (as the XC comment box): store app = the phone's own speech recognition, website = browser -----
+
+function isAndroidNativeApp() {
+  try {
+    if (!isNativeApp()) return false;
+    const cap = window.Capacitor;
+    return !!(cap && typeof cap.getPlatform === 'function' && cap.getPlatform() === 'android');
+  } catch (_) { return false; }
+}
+
+function appendVoiceText(box, words) {
+  const w = String(words || '').trim();
+  if (!w || !box) return;
+  box.value = (box.value ? box.value.replace(/\s+$/, '') + ' ' : '') + w;
+  try { box.dispatchEvent(new Event('input')); } catch (_) {}
+}
+
+let _iosVoice = null;
+let _webVoice = null;
+
+function stopVoiceIfRunning() {
+  try { if (_webVoice) _webVoice.stop(); } catch (_) {}
+  if (_iosVoice) {
+    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
+    try { if (plugin) plugin.stop(); } catch (_) {}
+    finishIosVoice();
+  }
+}
+
+async function startNativeVoiceToText(box, btn) {
+  const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
+  if (!plugin || typeof plugin.start !== 'function') {
+    alert('Voice input is not available in this version of the app. Please type the note.');
+    return;
+  }
+  try {
+    if (typeof plugin.available === 'function') {
+      const av = await plugin.available();
+      if (av && av.available === false) { alert('Voice input is not available on this device. Please type the note.'); return; }
+    }
+    if (typeof plugin.requestPermissions === 'function') {
+      const perm = await plugin.requestPermissions();
+      const st = perm && (perm.speechRecognition || perm.microphone);
+      if (st && st !== 'granted') {
+        alert('Voice-to-text needs microphone permission.\n\nYou can simply type the note instead.\n\nTo use voice input: Settings -> Apps -> EvoStewards -> Permissions -> Microphone -> Allow.');
+        return;
+      }
+    }
+    if (!isAndroidNativeApp()) { await startIosNativeVoiceToText(plugin, box, btn); return; }
+    const res = await plugin.start({ language: 'en-NZ', maxResults: 1, partialResults: false, popup: true });
+    const t = res && Array.isArray(res.matches) && res.matches[0] ? String(res.matches[0]).trim() : '';
+    appendVoiceText(box, t);
+  } catch (e) {
+    console.warn('[Voice] native speech recognition ended:', e);   // cancelled or no speech: close quietly
+  }
+}
+
+/** iPhone app: listens with partial results; the Voice button reads Stop while listening, and Stop adds the words. */
+async function startIosNativeVoiceToText(plugin, box, btn) {
+  if (_iosVoice) { try { await plugin.stop(); } catch (_) {} finishIosVoice(); return; }
+  const session = { box, btn, words: '', handles: [], done: false };
+  _iosVoice = session;
+  const add = async (name, fn) => { try { if (typeof plugin.addListener === 'function') session.handles.push(await plugin.addListener(name, fn)); } catch (_) {} };
+  await add('partialResults', (data) => {
+    const m = data && Array.isArray(data.matches) && data.matches[0] ? String(data.matches[0]).trim() : '';
+    const acc = data && data.accumulatedText ? String(data.accumulatedText).trim() : '';
+    if (m || acc) session.words = m || acc;
+  });
+  await add('listeningState', (data) => { const st = data && (data.status || data.state); if (st === 'stopped') finishIosVoice(); });
+  if (btn) btn.textContent = 'Stop';
+  try {
+    await plugin.start({ language: 'en-NZ', maxResults: 1, partialResults: true, popup: false });
+  } catch (e) {
+    console.warn('[Voice] iOS speech recognition could not start:', e);
+    finishIosVoice();
+    alert('Could not start voice input. You can type the note instead.');
+  }
+}
+
+function finishIosVoice() {
+  const session = _iosVoice;
+  if (!session || session.done) return;
+  session.done = true;
+  _iosVoice = null;
+  (session.handles || []).forEach((h) => { try { if (h && typeof h.remove === 'function') h.remove(); } catch (_) {} });
+  if (session.btn) session.btn.textContent = 'Voice';
+  appendVoiceText(session.box, session.words);
+}
+
+/** Voice button next to a comment box: adds what is said to the box (never replaces what was typed). */
+window.startVoiceToText = function (boxId, btnId) {
+  const box = document.getElementById(boxId);
+  const btn = btnId ? document.getElementById(btnId) : null;
+  if (!box) return;
+  if (_iosVoice) {
+    const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
+    startIosNativeVoiceToText(plugin, box, btn);
+    return;
+  }
+  if (isNativeApp()) { startNativeVoiceToText(box, btn); return; }
+  if (_webVoice) { try { _webVoice.stop(); } catch (_) {} return; }   // second tap = Stop
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    alert('Voice-to-text is not supported in this browser. Please use Chrome or Edge on your device. You can still type the note.');
+    return;
+  }
+  const recognition = new SpeechRec();
+  recognition.lang = 'en-NZ';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  _webVoice = recognition;
+  if (btn) btn.textContent = 'Listening… tap to stop';
+  recognition.onresult = (ev) => {
+    try { appendVoiceText(box, ev.results[0][0].transcript); } catch (_) {}
+  };
+  recognition.onerror = (ev) => {
+    let msg = 'Voice input error: ' + ev.error;
+    if (ev.error === 'not-allowed' || ev.error === 'permission-denied') {
+      msg = 'Voice-to-text needs microphone permission.\n\nYou can simply type the note instead.\n\n'
+        + 'To use voice input, allow Microphone for this app:\n* Android: long-press the icon -> App info -> Permissions -> Microphone -> Allow\n* Or in Chrome site settings for this site.';
+    } else if (ev.error === 'no-speech') {
+      msg = 'No speech heard. Please speak clearly or just type the note.';
+    } else if (ev.error === 'audio-capture') {
+      msg = 'No microphone available. Please type the note.';
+    } else if (ev.error === 'aborted') {
+      return;
+    }
+    alert(msg);
+  };
+  recognition.onend = () => { _webVoice = null; if (btn) btn.textContent = 'Voice'; };
+  try {
+    recognition.start();
+  } catch (e) {
+    _webVoice = null;
+    if (btn) btn.textContent = 'Voice';
+    alert('Could not start voice input. You can type the note instead.');
+  }
+};
 
 // --------------- Settings / sign-in ---------------
 
@@ -3707,3 +4044,4 @@ window.filterTimetables = filterTimetables;
 window.medPill = medPill;
 window.medState = medState;
 window.readOutbox = readOutbox;
+window.noteState = noteState;
