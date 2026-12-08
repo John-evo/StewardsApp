@@ -12,13 +12,16 @@ public static class StewardsAppCatalog
     public const string AppCode = "Stewards";
     public static readonly string[] Aliases = { "STEWARDS", "StewardsApp", "EvoStewards" };
 
-    /// <summary>Screen codes (tblAppScreens.ScreenCode). Medics and yarding come later.</summary>
+    /// <summary>Screen codes (tblAppScreens.ScreenCode). Yarding comes later.</summary>
     public const string ScreenStewards = "stewards";
+    /// <summary>Medic screen: falls at the event, medic checks with comments, "Rider came to me" (sql/03_medic_screen.sql).</summary>
+    public const string ScreenMedic = "medic";
 
     private static readonly Dictionary<string, long[]> NoScreens = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, string> Labels = new(StringComparer.OrdinalIgnoreCase)
     {
-        [ScreenStewards] = "Stewards"
+        [ScreenStewards] = "Stewards",
+        [ScreenMedic] = "Medic"
     };
 
     public static Task<EvoAppCatalog> LoadCachedAsync(string connectionString, int appsettingsTestEventNo)

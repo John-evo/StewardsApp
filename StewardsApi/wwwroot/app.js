@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-08-details2';
+const APP_VERSION = '2026-12-09-medic1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -405,6 +405,7 @@ function restoreScreenAfterHelp() {
     u.searchParams.delete('screen');
     history.replaceState(null, '', u.pathname + (u.search || '') + (u.hash || ''));
     if (sc === 'stewards' && hasEntityId(state.session && state.session.eventNo)) setTimeout(() => window.openStewards(), 200);
+    if (sc === 'medic' && hasEntityId(state.session && state.session.eventNo) && mayUseMedic()) setTimeout(() => window.openMedic(), 200);
   } catch (_) {}
 }
 
@@ -435,7 +436,7 @@ function renderHome() {
   if (!hasRiderId(getSessionRiderAutoID())) {
     if (signedOut) signedOut.classList.remove('hidden');
     if (signedIn) signedIn.classList.add('hidden');
-    ['screen-stewards', 'screen-class', 'screen-rider'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+    ['screen-stewards', 'screen-class', 'screen-rider', 'screen-medic', 'screen-medicrider'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
     if (headerEvent) headerEvent.textContent = 'Not signed in';
     try { updatePwaInstallUi(); } catch (_) {}
     updateNoEventPoll();
@@ -472,6 +473,11 @@ function renderHome() {
   // Role buttons: Stewards for now. Medics and Yarding join here later (each its own tblAppScreens screen).
   const roles = document.getElementById('home-role-buttons');
   if (roles) roles.classList.toggle('hidden', !hasEntityId(ev));
+  const stBtn = document.getElementById('home-stewards-btn');
+  if (stBtn) stBtn.classList.toggle('hidden', !mayUseStewards());
+  const medBtn = document.getElementById('home-medic-btn');
+  if (medBtn) medBtn.classList.toggle('hidden', !mayUseMedic());
+  renderOutboxNotes();
   try { updatePwaInstallUi(); } catch (_) {}
 }
 
@@ -484,6 +490,10 @@ function showScreen(name) {
   if (st) st.classList.toggle('hidden', name !== 'stewards');
   if (cl) cl.classList.toggle('hidden', name !== 'class');
   if (rd) rd.classList.toggle('hidden', name !== 'rider');
+  const md = document.getElementById('screen-medic');
+  const mr = document.getElementById('screen-medicrider');
+  if (md) md.classList.toggle('hidden', name !== 'medic');
+  if (mr) mr.classList.toggle('hidden', name !== 'medicrider');
   try { window.scrollTo(0, 0); } catch (_) {}
 }
 
@@ -646,6 +656,7 @@ function renderRiderList() {
       + '<div class="flex-1 min-w-0">'
       + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(riderDisplayName(r)) + '</div>'
       + '<div class="flex flex-wrap gap-1 mt-1">'
+      + medPill(id)
       + backs.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
       + yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
       + '</div>'
@@ -708,6 +719,10 @@ window.openStewards = function () {
   applyStewardsView();
   loadStewardsRiders();
   if (stewards.view === 'timetables') loadStewardsTimetables();
+  renderOutboxNotes();
+  flushOutbox();
+  loadMedStatus();
+  startMedPoll();
 };
 
 window.closeStewards = function () {
@@ -742,6 +757,7 @@ window.openRiderDetails = function (riderAutoID, from, fallback) {
   riderDetails.data = null;
   riderDetails.error = '';
   renderRiderDetails();
+  renderRiderMed();
   showScreen('rider');
   try {
     if (!window._fromPopState) history.pushState({ screen: 'rider', ts: Date.now() }, '', screenHistoryUrl('rider'));
@@ -1197,7 +1213,7 @@ function renderClassScreen() {
     return '<div class="card p-3 flex items-center gap-3" data-entry="' + entityId(ttField(e, 'EntryID')) + '">'
       + '<div class="bn-badge">' + (bn ? bn : '–') + '</div>'
       + '<div class="flex-1 min-w-0">'
-      + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(name) + '</div>'
+      + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(name) + (riderId && medStatusOf(riderId) ? ' ' + medPill(riderId) : '') + '</div>'
       + (horseLine ? '<div class="text-[13px] ' + (horseId ? 'text-[#4A4943]' : 'text-[#6B6A65] italic') + ' truncate">' + escapeHtml(horseLine) + '</div>' : '')
       + (yards.length ? '<div class="flex flex-wrap gap-1 mt-1">' + yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('') + '</div>' : '')
       + '</div>'
@@ -1233,6 +1249,905 @@ window.openClassEntryDetails = function (index) {
     BackNos: bn ? [bn] : [], YardNos: ttField(e, 'YardNos') || [], Entries: []
   });
 };
+
+// --------------- Rider falls + medic (John, 9 Dec 2026) ---------------
+// Every fall needs a medic check. The medic has the final say and the apps only WARN (never block). Stewards add falls outside
+// the competition rings; medics see every fall, record the result (comment is medic-only), and record falls nobody captured.
+// Status pills come from GET /api/medical/status (labels only). The ESNZ blue card is never set by this app.
+
+const MED_STATUS_KEY = 'stewards_medstatus_v1_';
+const OUTBOX_KEY = 'stewards_outbox_v1';
+const MED_POLL_MS = 60000;
+const medState = { eventNo: 0, byRider: {}, loadedAt: '', loading: false, timer: null };
+const medic = { eventNo: 0, falls: [], loadedAt: '', loading: false, error: '', view: 'needs', query: '' };
+const MED_OUTCOMES = [
+  { id: 1, label: 'Cleared to ride', cls: 'green' },
+  { id: 2, label: 'Stood down today', cls: 'red' },
+  { id: 3, label: 'Stood down for event', cls: 'red' },
+  { id: 4, label: 'Concussion (blue card, 21 days)', cls: 'red' },
+  { id: 5, label: 'Referred to hospital / GP', cls: 'red' }
+];
+const FALL_SEVERITIES = [
+  { id: 1, label: 'Landed on feet' },
+  { id: 2, label: 'Walked away' },
+  { id: 3, label: 'Medic called' },
+  { id: 4, label: 'Unknown' }
+];
+const FALL_PLACES = ['Warm-up', 'Yards', 'Truck park', 'Arena'];
+
+function hasScreen(code) {
+  const list = Array.isArray(state.authorizedScreens) ? state.authorizedScreens.map(s => String(s).toLowerCase()) : [];
+  return list.includes(code);
+}
+/** Stewards button: as before when the server sends no screen list; else only with the stewards screen. */
+function mayUseStewards() {
+  const list = Array.isArray(state.authorizedScreens) ? state.authorizedScreens : [];
+  return !list.length || hasScreen('stewards');
+}
+function mayUseMedic() { return hasScreen('medic'); }
+
+function newClientId(prefix) {
+  try { if (window.crypto && crypto.randomUUID) return prefix + '-' + crypto.randomUUID(); } catch (_) {}
+  return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+function nowHHMM() {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: 'Pacific/Auckland', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+  } catch (_) {
+    const d = new Date();
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+}
+
+// ----- Status pills -----
+
+function medStatusOf(riderAutoID) {
+  const id = entityId(riderAutoID);
+  return id ? medState.byRider[id] || null : null;
+}
+
+function medPill(riderAutoID) {
+  const s = medStatusOf(riderAutoID);
+  if (!s) return '';
+  const colour = String(detField(s, 'Colour') || '');
+  const label = String(detField(s, 'Label') || '');
+  const cls = colour === 'red' ? 'med-red' : colour === 'amber' ? 'med-amber' : colour === 'green' ? 'med-green' : '';
+  if (!cls || !label) return '';
+  let until = String(detField(s, 'UntilNz') || '');
+  let text = label;
+  if (colour === 'red' && until) {
+    const d = until.slice(0, 10);
+    if (d && d !== nzTodayKey()) text += ' to ' + formatDayKey(d, true);
+  }
+  return '<span class="med-pill ' + cls + '" data-med="' + escapeHtml(colour) + '">' + escapeHtml(text) + '</span>';
+}
+
+function applyMedStatuses(list) {
+  const by = {};
+  (list || []).forEach(s => { const id = entityId(detField(s, 'RiderAutoID')); if (id) by[id] = s; });
+  medState.byRider = by;
+}
+
+function loadCachedMedStatus(eventNo) {
+  try {
+    const raw = localStorage.getItem(MED_STATUS_KEY + eventNo);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) { return null; }
+}
+
+async function loadMedStatus() {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  if (medState.eventNo !== eventNo) {
+    medState.eventNo = eventNo;
+    medState.byRider = {};
+    const c = loadCachedMedStatus(eventNo);
+    if (c) { applyMedStatuses(c.statuses); medState.loadedAt = c.loadedAt || ''; }
+  }
+  if (medState.loading || !isNetworkOnline()) return;
+  medState.loading = true;
+  try {
+    const res = await apiFetch('/api/medical/status?eventNo=' + encodeURIComponent(eventNo));
+    if (entityId(state.session && state.session.eventNo) !== eventNo) return;
+    const list = Array.isArray(res && (res.statuses || res.Statuses)) ? (res.statuses || res.Statuses) : [];
+    applyMedStatuses(list);
+    medState.loadedAt = (res && res.loadedAt) || new Date().toISOString();
+    try { localStorage.setItem(MED_STATUS_KEY + eventNo, JSON.stringify({ statuses: list, loadedAt: medState.loadedAt })); } catch (_) {}
+  } catch (e) {
+    console.warn('[Medic] status load failed', e);
+  } finally {
+    medState.loading = false;
+    rerenderMedPills();
+  }
+}
+window.loadMedStatus = loadMedStatus;
+
+function rerenderMedPills() {
+  const sc = getStewardsScreen();
+  try {
+    if (sc === 'stewards') { if (stewards.view === 'timetables') renderTimetableList(); else renderRiderList(); }
+    else if (sc === 'class') renderClassScreen();
+    else if (sc === 'rider') renderRiderMed();
+    else if (sc === 'medic') renderMedic();
+    else if (sc === 'medicrider') renderMedicRiderHeader();
+  } catch (_) {}
+}
+
+function renderRiderMed() {
+  const el = document.getElementById('rider-med');
+  if (el) el.innerHTML = medPill(stewards.selectedRiderAutoID);
+}
+
+function startMedPoll() {
+  if (medState.timer) return;
+  medState.timer = setInterval(() => {
+    if (document.visibilityState === 'hidden' || isHomeScreenActive()) return;
+    loadMedStatus();
+    if (getStewardsScreen() === 'medic') loadMedicFalls();
+  }, MED_POLL_MS);
+}
+
+// ----- Outbox: falls and checks saved with no signal send themselves later -----
+
+function readOutbox() {
+  try { const a = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+}
+function writeOutbox(a) {
+  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(a || [])); } catch (_) {}
+  renderOutboxNotes();
+}
+function queueOutbox(item) {
+  const a = readOutbox();
+  a.push(Object.assign({ at: new Date().toISOString() }, item));
+  writeOutbox(a);
+}
+
+function renderOutboxNotes() {
+  const a = readOutbox();
+  const eventNo = entityId(state.session && state.session.eventNo);
+  const mine = a.filter(x => entityId(x.eventNo) === eventNo);
+  const falls = mine.filter(x => x.kind === 'fall').length;
+  const checks = mine.filter(x => x.kind === 'check' || x.kind === 'esnz').length;
+  const parts = [];
+  if (falls) parts.push(falls + (falls === 1 ? ' fall' : ' falls'));
+  if (checks) parts.push(checks + (checks === 1 ? ' check' : ' checks'));
+  const text = parts.length ? parts.join(' and ') + ' waiting to send (no signal). It sends by itself when signal is back.' : '';
+  ['stewards-outbox', 'medic-outbox'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('hidden', !text);
+  });
+}
+
+let _outboxFlushing = false;
+async function flushOutbox() {
+  if (_outboxFlushing || !isNetworkOnline()) return 0;
+  const a = readOutbox();
+  if (!a.length) return 0;
+  _outboxFlushing = true;
+  let sent = 0;
+  const keep = [];
+  const failed = [];
+  try {
+    for (const item of a) {
+      try {
+        await apiFetch(item.path, { method: 'POST', body: JSON.stringify(item.body) });
+        sent++;
+      } catch (e) {
+        const st = Number(e && e.status) || 0;
+        if (st >= 400 && st < 500 && st !== 401 && st !== 408 && st !== 429) {
+          failed.push((item.label || 'A saved item') + ': ' + ((e.data && e.data.message) || e.message || 'refused'));
+        } else {
+          keep.push(item);
+        }
+      }
+    }
+  } finally {
+    // Items added while sending stay too.
+    const now = readOutbox();
+    const extra = now.slice(a.length);
+    writeOutbox(keep.concat(extra));
+    _outboxFlushing = false;
+  }
+  if (failed.length) { try { alert('Could not send:\n' + failed.join('\n')); } catch (_) {} }
+  if (sent) {
+    loadMedStatus();
+    if (getStewardsScreen() === 'medic') loadMedicFalls();
+  }
+  return sent;
+}
+window.flushOutbox = flushOutbox;
+
+/** POST, or keep it in the outbox when there is no signal. Returns { ok, queued, res, error }. */
+async function postOrQueue(kind, path, body, label) {
+  const eventNo = entityId(body && body.EventNo);
+  if (!isNetworkOnline()) {
+    queueOutbox({ kind, path, body, label, eventNo });
+    return { ok: true, queued: true };
+  }
+  try {
+    const res = await apiFetch(path, { method: 'POST', body: JSON.stringify(body) });
+    return { ok: true, res };
+  } catch (e) {
+    const st = Number(e && e.status) || 0;
+    if (!st || st >= 500 || st === 408) {
+      queueOutbox({ kind, path, body, label, eventNo });
+      return { ok: true, queued: true };
+    }
+    return { ok: false, error: (e && e.data && e.data.message) || (e && e.message) || 'The server refused it.' };
+  }
+}
+
+// ----- Medic screen -----
+
+window.openMedic = function () {
+  if (!hasEntityId(state.session && state.session.eventNo)) return;
+  const label = document.getElementById('medic-event-label');
+  if (label) label.textContent = state.session.eventDesc || ('Event #' + state.session.eventNo);
+  showScreen('medic');
+  try {
+    if (!window._fromPopState) history.pushState({ screen: 'medic', ts: Date.now() }, '', screenHistoryUrl('medic'));
+  } catch (_) {}
+  window.setMedicView(medic.view || 'needs');
+  updateMedicAlertsCard();
+  renderOutboxNotes();
+  flushOutbox();
+  loadMedicFalls();
+  loadMedStatus();
+  if (!stewards.riders.length) loadStewardsRiders();
+  startMedPoll();
+};
+
+window.closeMedic = function () {
+  showScreen('home');
+  renderHome();
+};
+
+window.setMedicView = function (view) {
+  medic.view = ['needs', 'today', 'red', 'riders'].includes(view) ? view : 'needs';
+  document.querySelectorAll('[data-medic-view]').forEach(b => {
+    const on = b.getAttribute('data-medic-view') === medic.view;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const search = document.getElementById('medic-search');
+  if (search) search.classList.toggle('hidden', medic.view !== 'riders');
+  renderMedic();
+};
+
+window.onMedicSearchInput = function () {
+  const el = document.getElementById('medic-search');
+  medic.query = el ? el.value : '';
+  renderMedic();
+};
+
+window.refreshMedic = function () {
+  flushOutbox();
+  loadMedStatus();
+  loadStewardsRiders(true);
+  return loadMedicFalls();
+};
+
+async function loadMedicFalls() {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  if (medic.eventNo !== eventNo) { medic.eventNo = eventNo; medic.falls = []; medic.loadedAt = ''; }
+  if (medic.loading) return;
+  medic.loading = true;
+  medic.error = '';
+  renderMedic();
+  try {
+    const res = await apiFetch('/api/medic/falls?eventNo=' + encodeURIComponent(eventNo));
+    if (entityId(state.session && state.session.eventNo) !== eventNo) return;
+    medic.falls = Array.isArray(res && res.falls) ? res.falls : [];
+    medic.loadedAt = (res && res.loadedAt) || new Date().toISOString();
+    if (res && Array.isArray(res.statuses)) applyMedStatuses(res.statuses);
+  } catch (e) {
+    console.warn('[Medic] falls load failed', e);
+    const st = Number(e && e.status) || 0;
+    medic.error = st === 403 ? ((e.data && e.data.message) || 'You are not a medic on this event.')
+      : st ? ((e.data && e.data.message) || 'The server could not read the falls.')
+      : 'No signal: tap Refresh once you have signal.';
+  } finally {
+    medic.loading = false;
+    renderMedic();
+  }
+}
+
+function fallRiderName(f) {
+  const n = String(detField(f, 'RiderName') || '').trim();
+  if (n) return n;
+  const c = String(detField(f, 'FallComment') || '');
+  const m = c.match(/^Person:\s*([^.]+)/);
+  return m ? m[1].trim() + ' (not entered)' : 'Unknown rider';
+}
+
+function fallCard(f) {
+  const rid = entityId(detField(f, 'RiderAutoID'));
+  const iid = entityId(detField(f, 'IncidentID'));
+  const bn = Number(detField(f, 'BackNo') || 0);
+  const checkOnly = !!detField(f, 'CheckOnly');
+  const horse = String(detField(f, 'HorseName') || '').trim();
+  const where = String(detField(f, 'Where') || '').trim();
+  const sev = String(detField(f, 'SeverityLabel') || '').trim();
+  const src = String(detField(f, 'Source') || '').trim();
+  const by = String(detField(f, 'ReportedBy') || '').trim();
+  const statusLabel = String(detField(f, 'MedicStatusLabel') || '').trim();
+  const checkedAt = String(detField(f, 'CheckedAtNz') || '').trim();
+  const day = String(detField(f, 'DateNz') || '');
+  const time = String(detField(f, 'TimeNz') || '');
+  const when = (day && day !== nzTodayKey() ? formatDayKey(day, true) + ' ' : '') + time;
+  const head = checkOnly ? 'Medic check (no fall)' : (detField(f, 'HorseFell') ? 'Rider and horse fall' : 'Rider fall');
+  const onclick = rid ? ' onclick="openMedicRider(' + rid + ',' + iid + ')"' : '';
+  return '<div class="card p-3 ' + (rid ? 'fall-card' : '') + '" data-incident="' + iid + '"' + onclick + '>'
+    + '<div class="flex items-start gap-3">'
+    + '<div class="bn-badge">' + (bn ? bn : '–') + '</div>'
+    + '<div class="flex-1 min-w-0">'
+    + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(fallRiderName(f)) + '</div>'
+    + (horse ? '<div class="text-[13px] text-[#4A4943] truncate">' + escapeHtml(horse) + '</div>' : '')
+    + '<div class="text-[12px] text-[#6B6A65] mt-0.5">' + escapeHtml([when, head, where, sev].filter(Boolean).join(' · ')) + '</div>'
+    + (src || by ? '<div class="text-[11px] text-[#6B6A65]">' + escapeHtml('Recorded by ' + [src, by].filter(Boolean).join(', ')) + '</div>' : '')
+    + '<div class="mt-1 flex flex-wrap gap-1 items-center">'
+    + (statusLabel ? '<span class="text-[11px] font-semibold text-[#1E3A5F]">Checked ' + escapeHtml(checkedAt) + ': ' + escapeHtml(statusLabel) + '</span>' : (checkOnly ? '' : '<span class="med-pill med-amber">Not checked</span>'))
+    + (rid ? ' ' + medPill(rid) : '')
+    + '</div>'
+    + '</div></div></div>';
+}
+
+function medicNeedsList() {
+  return medic.falls.filter(f => {
+    if (detField(f, 'CheckOnly')) return false;
+    if (entityId(detField(f, 'MedicStatusID'))) return false;
+    const rid = entityId(detField(f, 'RiderAutoID'));
+    if (!rid) return false;
+    const s = medStatusOf(rid);
+    return !!s && String(detField(s, 'Colour')) === 'amber';
+  });
+}
+
+function medicRedList() {
+  return Object.values(medState.byRider).filter(s => String(detField(s, 'Colour')) === 'red');
+}
+
+function riderNameById(id) {
+  const r = stewards.riders.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id);
+  if (r) return { name: riderDisplayName(r), backs: riderBackNos(r) };
+  const f = medic.falls.find(x => entityId(detField(x, 'RiderAutoID')) === id);
+  if (f) return { name: fallRiderName(f), backs: Number(detField(f, 'BackNo') || 0) ? [Number(detField(f, 'BackNo'))] : [] };
+  return { name: 'Rider #' + id, backs: [] };
+}
+
+function medicRiderRow(id, extra) {
+  const info = riderNameById(id);
+  return '<div class="card p-3 fall-card flex items-center gap-3" data-rider="' + id + '" onclick="openMedicRider(' + id + ',0)">'
+    + '<div class="flex-1 min-w-0">'
+    + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(info.name) + '</div>'
+    + '<div class="flex flex-wrap gap-1 mt-1 items-center">' + info.backs.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
+    + ' ' + medPill(id) + '</div>'
+    + (extra ? '<div class="text-[12px] text-[#6B6A65] mt-0.5">' + escapeHtml(extra) + '</div>' : '')
+    + '</div></div>';
+}
+
+function renderMedic() {
+  const listEl = document.getElementById('medic-list');
+  const countEl = document.getElementById('medic-count');
+  const statusEl = document.getElementById('medic-status');
+  if (!listEl) return;
+  if (statusEl) {
+    const msg = medic.loading && !medic.falls.length ? 'Loading falls…' : medic.error;
+    statusEl.textContent = msg || '';
+    statusEl.classList.toggle('hidden', !msg);
+  }
+  const when = formatLoadedAt(medic.loadedAt);
+  let html = '';
+  let count = '';
+  if (medic.view === 'needs') {
+    const list = medicNeedsList();
+    count = list.length + (list.length === 1 ? ' fall needs' : ' falls need') + ' a check';
+    html = list.length ? list.map(fallCard).join('')
+      : (medic.loadedAt ? '<div class="card p-4 text-sm text-[#6B6A65]">No falls waiting for a check.</div>' : '');
+  } else if (medic.view === 'today') {
+    const today = nzTodayKey();
+    const list = medic.falls.filter(f => String(detField(f, 'DateNz') || '') === today);
+    count = list.length + (list.length === 1 ? ' record today' : ' records today');
+    html = list.length ? list.map(fallCard).join('')
+      : (medic.loadedAt ? '<div class="card p-4 text-sm text-[#6B6A65]">No falls recorded today.</div>' : '');
+  } else if (medic.view === 'red') {
+    const list = medicRedList();
+    count = list.length + (list.length === 1 ? ' rider not cleared' : ' riders not cleared');
+    html = list.length ? list.map(s => medicRiderRow(entityId(detField(s, 'RiderAutoID')), '')).join('')
+      : '<div class="card p-4 text-sm text-[#6B6A65]">Every rider who was checked is cleared.</div>';
+  } else {
+    const q = String(medic.query || '').trim();
+    const mode = /^\d+$/.test(q) ? 'backno' : 'surname';
+    const shown = filterRiders(stewards.riders, mode, q);
+    count = (q ? shown.length + ' of ' : '') + stewards.riders.length + ' riders';
+    html = shown.length ? shown.slice(0, 100).map(r => medicRiderRow(entityId(r.RiderAutoID ?? r.riderAutoID), '')).join('')
+      : '<div class="card p-4 text-sm text-[#6B6A65]">' + (q ? 'No rider matches "' + escapeHtml(q) + '".' : (stewards.loading ? 'Loading riders…' : 'No riders loaded yet.')) + '</div>';
+  }
+  if (countEl) countEl.textContent = count + (when ? ' · updated ' + when : '');
+  listEl.innerHTML = html;
+}
+
+// ----- Push: fall alerts for medics -----
+
+function updateMedicAlertsCard() {
+  const el = document.getElementById('medic-alerts');
+  if (!el) return;
+  let show = false;
+  try {
+    const supported = 'serviceWorker' in navigator && 'PushManager' in window && typeof Notification !== 'undefined';
+    show = supported && !(getRiderPushPreferred() && Notification.permission === 'granted');
+  } catch (_) { show = false; }
+  el.classList.toggle('hidden', !show);
+}
+
+window.turnOnMedicAlerts = async function () {
+  const ok = await subscribeToRiderPush({ quiet: false });
+  updateMedicAlertsCard();
+  if (ok) { try { alert('Fall alerts are on for this phone.'); } catch (_) {} }
+};
+
+// ----- Medic rider sheet -----
+
+const medicRider = { riderAutoID: 0, incidentId: 0, loading: false, data: null, history: [], status: null, error: '',
+  pickIncident: 0, outcome: 0, saving: false, msg: '', from: 'medic' };
+
+window.openMedicRider = function (riderAutoID, incidentId) {
+  const id = entityId(riderAutoID);
+  if (!id) return;
+  medicRider.riderAutoID = id;
+  medicRider.incidentId = entityId(incidentId);
+  medicRider.pickIncident = medicRider.incidentId;
+  medicRider.outcome = 0;
+  medicRider.data = null;
+  medicRider.history = [];
+  medicRider.status = medStatusOf(id);
+  medicRider.error = '';
+  medicRider.msg = '';
+  const info = riderNameById(id);
+  const nameEl = document.getElementById('mr-name');
+  if (nameEl) nameEl.textContent = info.name;
+  const sub = document.getElementById('mr-sub');
+  if (sub) sub.textContent = info.backs.map(b => '#' + b).join(' · ');
+  showScreen('medicrider');
+  try {
+    if (!window._fromPopState) history.pushState({ screen: 'medicrider', ts: Date.now() }, '', screenHistoryUrl('medicrider'));
+  } catch (_) {}
+  renderMedicRider();
+  loadMedicRider(id);
+};
+
+window.closeMedicRider = function () {
+  showScreen('medic');
+  renderMedic();
+};
+
+async function loadMedicRider(id) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  medicRider.loading = true;
+  renderMedicRider();
+  try {
+    const res = await apiFetch('/api/medic/rider?eventNo=' + encodeURIComponent(eventNo) + '&riderAutoID=' + encodeURIComponent(id));
+    if (medicRider.riderAutoID !== id) return;
+    medicRider.data = (res && res.rider) || null;
+    medicRider.history = Array.isArray(res && res.history) ? res.history : [];
+    if (res && res.status) { medicRider.status = res.status; medState.byRider[id] = res.status; }
+    else if (res) { medicRider.status = null; delete medState.byRider[id]; }
+    if (!medicRider.pickIncident) {
+      const open = openFallsThisEvent()[0];
+      medicRider.pickIncident = open ? entityId(detField(open, 'IncidentID')) : 0;
+    }
+  } catch (e) {
+    if (medicRider.riderAutoID !== id) return;
+    const st = Number(e && e.status) || 0;
+    medicRider.error = st ? ((e.data && e.data.message) || 'The server could not read this rider.')
+      : 'No signal: contacts and history need signal. You can still record the check; it sends when signal is back.';
+  } finally {
+    if (medicRider.riderAutoID === id) { medicRider.loading = false; renderMedicRider(); }
+  }
+}
+
+function openFallsThisEvent() {
+  const ev = entityId(state.session && state.session.eventNo);
+  const src = medicRider.history.length ? medicRider.history
+    : medic.falls.filter(f => entityId(detField(f, 'RiderAutoID')) === medicRider.riderAutoID);
+  return src.filter(f => entityId(detField(f, 'EventNo')) === ev && !detField(f, 'CheckOnly') && !entityId(detField(f, 'MedicStatusID')));
+}
+
+function fallsThisEvent() {
+  const ev = entityId(state.session && state.session.eventNo);
+  const src = medicRider.history.length ? medicRider.history
+    : medic.falls.filter(f => entityId(detField(f, 'RiderAutoID')) === medicRider.riderAutoID);
+  return src.filter(f => entityId(detField(f, 'EventNo')) === ev && !detField(f, 'CheckOnly'));
+}
+
+function renderMedicRiderHeader() {
+  const el = document.getElementById('mr-med');
+  if (el) el.innerHTML = medPill(medicRider.riderAutoID);
+}
+
+function fallShortLine(f) {
+  const day = String(detField(f, 'DateNz') || '');
+  const when = (day && day !== nzTodayKey() ? formatDayKey(day, true) + ' ' : '') + String(detField(f, 'TimeNz') || '');
+  return [when, String(detField(f, 'Where') || ''), String(detField(f, 'SeverityLabel') || '')].filter(Boolean).join(' · ');
+}
+
+function outcomeButtons(selected, handler) {
+  return MED_OUTCOMES.map(o => '<button type="button" class="out-btn ' + o.cls + (selected === o.id ? ' on' : '') + '" data-outcome="' + o.id + '" onclick="'
+    + handler + '(' + o.id + ')">' + escapeHtml(o.label) + '</button>').join('<div class="h-2"></div>');
+}
+
+function renderMedicRider() {
+  renderMedicRiderHeader();
+  const statusEl = document.getElementById('mr-status');
+  const body = document.getElementById('mr-body');
+  if (statusEl) {
+    const msg = medicRider.loading && !medicRider.data ? 'Loading…' : medicRider.error;
+    statusEl.textContent = msg || '';
+    statusEl.classList.toggle('hidden', !msg);
+  }
+  if (!body) return;
+  const html = [];
+  const s = medicRider.status;
+  const isRed = s && String(detField(s, 'Colour')) === 'red';
+  const blueCard = s && String(detField(s, 'Code')) === 'esnz-blue-card';
+
+  // 1. Record the check
+  const open = openFallsThisEvent();
+  const all = fallsThisEvent();
+  let pick = '<div class="f-label">Which fall</div><select id="mr-incident" class="f-input" onchange="medicRider.pickIncident = Number(this.value) || 0">';
+  all.forEach(f => {
+    const iid = entityId(detField(f, 'IncidentID'));
+    const done = entityId(detField(f, 'MedicStatusID')) ? ' (checked: ' + detField(f, 'MedicStatusLabel') + ')' : '';
+    pick += '<option value="' + iid + '"' + (iid === medicRider.pickIncident ? ' selected' : '') + '>' + escapeHtml(fallShortLine(f) + done) + '</option>';
+  });
+  pick += '<option value="0"' + (medicRider.pickIncident === 0 ? ' selected' : '') + '>No fall recorded: check only</option></select>';
+  html.push('<div class="card p-4" id="mr-check"><div class="det-h">Record the check</div>'
+    + (open.length ? '<div class="text-[12px] text-amber-900 mb-1">' + open.length + (open.length === 1 ? ' fall' : ' falls') + ' at this event not checked yet.</div>' : '')
+    + (blueCard ? '<div class="text-[12px] text-[#B42318] font-semibold mb-1">ESNZ has this rider on a blue card. Only ESNZ can lift it.</div>' : '')
+    + pick
+    + '<div class="f-label">Outcome</div>' + outcomeButtons(medicRider.outcome, 'pickMedicOutcome')
+    + '<div class="f-label">Comment (only medics see this)</div>'
+    + '<textarea id="mr-comment" class="f-input" rows="3" placeholder="' + (isRed ? 'Needed to clear: e.g. GP clearance letter seen' : 'Optional') + '"></textarea>'
+    + (medicRider.msg ? '<div id="mr-msg" class="text-[13px] font-semibold mt-2 ' + (/^Saved|^Waiting/.test(medicRider.msg) ? 'text-[#146C4E]' : 'text-[#B42318]') + '">' + escapeHtml(medicRider.msg) + '</div>' : '')
+    + '<button type="button" id="mr-save" class="fall-btn mt-3" style="background:#1E3A5F" onclick="saveMedicCheck()"' + (medicRider.saving ? ' disabled' : '') + '>'
+    + (medicRider.saving ? 'Saving…' : 'Save check') + '</button>'
+    + '</div>');
+
+  // 2. ESNZ steps for this event's falls
+  if (all.length) {
+    html.push('<div class="card p-4" id="mr-esnz"><div class="det-h">ESNZ</div>'
+      + '<div class="text-[12px] text-[#4A4943] mb-2">Concussion or hospital: tell the Sport Manager and complete the ESNZ online incident report. ESNZ sets the blue card itself, not this app.</div>'
+      + all.map(f => {
+        const iid = entityId(detField(f, 'IncidentID'));
+        const on = !!detField(f, 'ESNZNotified');
+        return '<div class="det-row"><div class="det-val text-[13px]">' + escapeHtml(fallShortLine(f)) + '</div>'
+          + '<button type="button" class="opt-btn' + (on ? ' on' : '') + '" data-esnz="' + iid + '" onclick="toggleEsnzNotified(' + iid + ',' + (on ? 'false' : 'true') + ')">'
+          + (on ? 'ESNZ told ✓' : 'Mark ESNZ told') + '</button></div>';
+      }).join('')
+      + '</div>');
+  }
+
+  // 3. Contacts
+  const d = medicRider.data;
+  if (d) {
+    const hidden = !!detField(d, 'PhonesHidden');
+    const ah = detField(d, 'AfterHours');
+    const age = detField(d, 'Age');
+    html.push('<div class="card p-4" id="mr-contacts"><div class="det-h">Contacts'
+      + (detField(d, 'AgeKnown') && age != null ? ' <span class="text-[12px] font-semibold text-[#1E3A5F]">· age ' + escapeHtml(String(age)) + '</span>' : '') + '</div>'
+      + phoneRow('Rider mobile', detField(d, 'PhoneMobile'), hidden)
+      + (ah ? '<div class="f-label">After-hours contact</div>' + contactBlock(ah, hidden) : '')
+      + (detField(d, 'Under18') ? (detField(d, 'AccountHolders') || []).map(h => '<div class="f-label">Account holder (rider under 18)</div>' + contactBlock(h, hidden)).join('') : '')
+      + '</div>');
+  }
+
+  // 4. History with comments
+  if (medicRider.history.length) {
+    const ev = entityId(state.session && state.session.eventNo);
+    html.push('<div class="card p-4" id="mr-history"><div class="det-h">Falls and checks (this event + last 12 months)</div>'
+      + medicRider.history.map(f => {
+        const other = entityId(detField(f, 'EventNo')) !== ev;
+        const label = String(detField(f, 'MedicStatusLabel') || '');
+        const cmt = String(detField(f, 'MedicComment') || '').trim();
+        const fallCmt = String(detField(f, 'FallComment') || '').trim();
+        return '<div class="det-row" style="display:block">'
+          + '<div class="text-[13px] font-semibold">' + escapeHtml((detField(f, 'CheckOnly') ? 'Check only' : 'Fall') + ' · ' + fallShortLine(f)) + (other ? ' <span class="chip chip-yard">Other event</span>' : '') + '</div>'
+          + (fallCmt ? '<div class="text-[12px] text-[#6B6A65]">' + escapeHtml(fallCmt) + '</div>' : '')
+          + '<div class="text-[12px] ' + (label ? 'text-[#1E3A5F]' : 'text-amber-900') + '">' + escapeHtml(label ? 'Checked ' + (detField(f, 'CheckedAtNz') || '') + ' by ' + (detField(f, 'CheckedBy') || 'medic') + ': ' + label : 'Not checked') + '</div>'
+          + (cmt ? '<div class="med-comment">' + escapeHtml(cmt) + '</div>' : '')
+          + '</div>';
+      }).join('')
+      + '</div>');
+  }
+  // Keep a comment being typed across re-renders.
+  const prev = document.getElementById('mr-comment');
+  const typed = prev ? prev.value : '';
+  body.innerHTML = html.join('');
+  const now = document.getElementById('mr-comment');
+  if (now && typed) now.value = typed;
+}
+
+window.pickMedicOutcome = function (id) {
+  medicRider.outcome = Number(id) || 0;
+  document.querySelectorAll('#mr-check [data-outcome]').forEach(b => b.classList.toggle('on', Number(b.getAttribute('data-outcome')) === medicRider.outcome));
+};
+
+window.saveMedicCheck = async function () {
+  if (medicRider.saving) return;
+  const id = medicRider.riderAutoID;
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!medicRider.outcome) { medicRider.msg = 'Pick an outcome.'; renderMedicRider(); return; }
+  const commentEl = document.getElementById('mr-comment');
+  const comment = commentEl ? commentEl.value.trim() : '';
+  const s = medicRider.status;
+  if (medicRider.outcome === 1 && s && String(detField(s, 'Colour')) === 'red' && String(detField(s, 'Code')) !== 'esnz-blue-card' && !comment) {
+    medicRider.msg = 'This rider is ' + String(detField(s, 'Label') || 'not cleared').toLowerCase() + '. Add a comment to clear them (for example: GP clearance seen).';
+    renderMedicRider();
+    return;
+  }
+  const incidentEl = document.getElementById('mr-incident');
+  const incidentId = incidentEl ? Number(incidentEl.value) || 0 : medicRider.pickIncident;
+  const body = { EventNo: eventNo, RiderAutoID: id, IncidentID: incidentId, StatusID: medicRider.outcome, Comment: comment, ClientCheckId: newClientId('chk') };
+  medicRider.saving = true;
+  medicRider.msg = '';
+  renderMedicRider();
+  const out = await postOrQueue('check', '/api/medic/check', body, 'Check for ' + riderNameById(id).name);
+  medicRider.saving = false;
+  if (!out.ok) {
+    medicRider.msg = out.error;
+  } else {
+    medicRider.msg = out.queued ? 'Waiting to send (no signal). It sends by itself when signal is back.' : 'Saved.';
+    medicRider.outcome = 0;
+    if (commentEl) commentEl.value = '';
+    const cEl = document.getElementById('mr-comment');
+    if (cEl) cEl.value = '';
+    if (!out.queued) { loadMedStatus(); loadMedicFalls(); loadMedicRider(id); }
+  }
+  renderMedicRider();
+  renderOutboxNotes();
+};
+
+window.toggleEsnzNotified = async function (incidentId, on) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  const out = await postOrQueue('esnz', '/api/medic/esnz', { EventNo: eventNo, IncidentID: entityId(incidentId), Notified: !!on }, 'ESNZ tick');
+  if (!out.ok) { try { alert(out.error); } catch (_) {} return; }
+  medicRider.history.forEach(f => { if (entityId(detField(f, 'IncidentID')) === entityId(incidentId)) f.ESNZNotified = !!on; });
+  renderMedicRider();
+};
+
+// ----- Add rider fall (stewards) / Rider came to me (medics) -----
+
+const fallForm = { mode: 'steward', riderAutoID: 0, personMode: false, personName: '', horseAutoID: 0, severity: 0, horseFell: false,
+  where: '', time: '', comment: '', urgent: false, outcome: -1, medicComment: '', query: '', recent: [], saving: false, msg: '', clientId: '', checkId: '' };
+
+window.openFallForm = function (mode, riderAutoID) {
+  if (!hasEntityId(state.session && state.session.eventNo)) return;
+  Object.assign(fallForm, { mode: mode === 'medic' ? 'medic' : 'steward', riderAutoID: entityId(riderAutoID), personMode: false, personName: '',
+    horseAutoID: 0, severity: 0, horseFell: false, where: '', time: nowHHMM(), comment: '', urgent: false, outcome: -1, medicComment: '',
+    query: '', recent: [], saving: false, msg: '', clientId: newClientId('fall'), checkId: newClientId('chk') });
+  const r = fallRider();
+  if (r) defaultHorse(r);
+  const modal = document.getElementById('fall-modal');
+  const title = document.getElementById('fall-title');
+  if (title) title.textContent = fallForm.mode === 'medic' ? 'Rider came to me' : 'Add rider fall';
+  renderFallForm();
+  if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
+  if (!stewards.riders.length) loadStewardsRiders().then(() => renderFallForm());
+  if (fallForm.mode === 'medic' && fallForm.riderAutoID) loadRecentFalls(fallForm.riderAutoID);
+};
+
+window.closeFallForm = function () {
+  const modal = document.getElementById('fall-modal');
+  if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+};
+
+function fallRider() {
+  return fallForm.riderAutoID ? stewards.riders.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === fallForm.riderAutoID) || null : null;
+}
+
+function riderHorses(r) {
+  const out = [];
+  riderEntries(r).forEach(e => {
+    const id = entityId(e.HorseAutoID ?? e.horseAutoID);
+    if (!id || out.some(h => h.id === id)) return;
+    out.push({ id, name: String(e.HorseName ?? e.horseName ?? '').trim() || ('Horse #' + id) });
+  });
+  return out;
+}
+
+function defaultHorse(r) {
+  const hs = riderHorses(r);
+  fallForm.horseAutoID = hs.length === 1 ? hs[0].id : 0;
+}
+
+/** Medic: falls already recorded for this rider at this event in the last 2 hours (to avoid a second record). */
+async function loadRecentFalls(id) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  fallForm.recent = [];
+  const fromList = medic.falls.filter(f => entityId(detField(f, 'RiderAutoID')) === id);
+  const pickRecent = (list) => list.filter(f => {
+    if (detField(f, 'CheckOnly') || entityId(detField(f, 'EventNo')) !== eventNo) return false;
+    if (String(detField(f, 'DateNz') || '') !== nzTodayKey()) return false;
+    const [h, m] = String(detField(f, 'TimeNz') || '').split(':').map(Number);
+    const [nh, nm] = nowHHMM().split(':').map(Number);
+    if (isNaN(h) || isNaN(nh)) return false;
+    return (nh * 60 + nm) - (h * 60 + m) <= 120;
+  });
+  fallForm.recent = pickRecent(fromList);
+  renderFallForm();
+  if (!isNetworkOnline()) return;
+  try {
+    const res = await apiFetch('/api/medic/rider?eventNo=' + encodeURIComponent(eventNo) + '&riderAutoID=' + encodeURIComponent(id));
+    if (fallForm.riderAutoID !== id) return;
+    fallForm.recent = pickRecent(Array.isArray(res && res.history) ? res.history : []);
+    renderFallForm();
+  } catch (_) {}
+}
+
+function captureFallInputs() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : undefined; };
+  const c = (id) => { const el = document.getElementById(id); return el ? !!el.checked : undefined; };
+  if (v('fall-person') !== undefined) fallForm.personName = v('fall-person');
+  if (v('fall-search') !== undefined) fallForm.query = v('fall-search');
+  if (v('fall-where') !== undefined) fallForm.where = v('fall-where');
+  if (v('fall-time') !== undefined) fallForm.time = v('fall-time');
+  if (v('fall-comment') !== undefined) fallForm.comment = v('fall-comment');
+  if (v('fall-medcomment') !== undefined) fallForm.medicComment = v('fall-medcomment');
+  if (c('fall-horsefell') !== undefined) fallForm.horseFell = c('fall-horsefell');
+  if (c('fall-urgent') !== undefined) fallForm.urgent = c('fall-urgent');
+}
+
+function renderFallForm() {
+  const body = document.getElementById('fall-body');
+  if (!body) return;
+  const focusId = document.activeElement && document.activeElement.id;
+  const html = [];
+  const r = fallRider();
+
+  // Rider
+  html.push('<div class="f-label">Rider</div>');
+  if (r) {
+    html.push('<div class="card p-3 flex items-center gap-2"><div class="flex-1 min-w-0"><div class="font-semibold">' + escapeHtml(riderDisplayName(r)) + '</div>'
+      + '<div class="flex flex-wrap gap-1 mt-1">' + riderBackNos(r).map(b => '<span class="chip chip-back">#' + b + '</span>').join('') + ' ' + medPill(fallForm.riderAutoID) + '</div></div>'
+      + '<button type="button" class="opt-btn" onclick="fallPickRider(0)">Change</button></div>');
+  } else if (fallForm.personMode) {
+    html.push('<input id="fall-person" class="f-input" placeholder="Name of the person" value="' + escapeHtml(fallForm.personName) + '" />'
+      + '<button type="button" class="opt-btn mt-2" onclick="fallPersonMode(false)">Pick from the entry list</button>');
+  } else {
+    const q = String(fallForm.query || '').trim();
+    const mode = /^\d+$/.test(q) ? 'backno' : 'surname';
+    const matches = q ? filterRiders(stewards.riders, mode, q).slice(0, 8) : [];
+    html.push('<input id="fall-search" type="search" class="f-input" placeholder="Surname or back no" autocomplete="off" value="' + escapeHtml(fallForm.query) + '" oninput="fallSearchInput()" />'
+      + '<div id="fall-matches" class="space-y-1 mt-1">' + matches.map(m => {
+        const id = entityId(m.RiderAutoID ?? m.riderAutoID);
+        return '<button type="button" class="out-btn" style="font-size:14px;padding:8px 12px" data-pick="' + id + '" onclick="fallPickRider(' + id + ')">'
+          + escapeHtml(riderDisplayName(m)) + ' ' + riderBackNos(m).map(b => '#' + b).join(' ') + '</button>';
+      }).join('') + (q && !matches.length ? '<div class="text-[12px] text-[#6B6A65]">No rider matches.</div>' : '') + '</div>'
+      + '<button type="button" class="opt-btn mt-2" onclick="fallPersonMode(true)">Not on the entry list</button>');
+  }
+
+  // Medic: fall already recorded?
+  if (fallForm.mode === 'medic' && fallForm.recent.length) {
+    html.push('<div id="fall-dup" class="mt-2 text-[13px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">'
+      + '<b>Already recorded:</b> ' + fallForm.recent.map(f => escapeHtml(fallShortLine(f))).join('; ')
+      + '. If this is the same fall, record the check on it instead.'
+      + '<button type="button" class="details-btn mt-2" onclick="fallUseExisting(' + entityId(detField(fallForm.recent[0], 'IncidentID')) + ')">Record check on that fall</button></div>');
+  }
+
+  // Horse
+  if (r) {
+    const hs = riderHorses(r);
+    if (hs.length) {
+      html.push('<div class="f-label">Horse</div><div class="flex flex-wrap gap-2">'
+        + hs.map(h => '<button type="button" class="opt-btn' + (fallForm.horseAutoID === h.id ? ' on' : '') + '" onclick="fallPickHorse(' + h.id + ')">' + escapeHtml(h.name) + '</button>').join('')
+        + '<button type="button" class="opt-btn' + (fallForm.horseAutoID === 0 ? ' on' : '') + '" onclick="fallPickHorse(0)">No horse / not sure</button></div>');
+    }
+  }
+
+  // When / where / how
+  html.push('<div class="f-label">Time</div><input id="fall-time" type="time" class="f-input" value="' + escapeHtml(fallForm.time) + '" />');
+  html.push('<div class="f-label">Where</div><div class="flex flex-wrap gap-2 mb-2">'
+    + FALL_PLACES.map(p => '<button type="button" class="opt-btn' + (fallForm.where === p ? ' on' : '') + '" onclick="fallPickWhere(\'' + p + '\')">' + escapeHtml(p) + '</button>').join('')
+    + '</div><input id="fall-where" class="f-input" placeholder="Or type where (e.g. near the lorries)" value="' + escapeHtml(fallForm.where) + '" />');
+  html.push('<div class="f-label">How did the rider land</div><div class="flex flex-wrap gap-2">'
+    + FALL_SEVERITIES.map(s => '<button type="button" class="opt-btn' + (fallForm.severity === s.id ? ' on' : '') + '" data-sev="' + s.id + '" onclick="fallPickSeverity(' + s.id + ')">' + escapeHtml(s.label) + '</button>').join('')
+    + '</div>');
+  html.push('<label class="flex items-center gap-2 mt-3 text-[14px]"><input id="fall-horsefell" type="checkbox"' + (fallForm.horseFell ? ' checked' : '') + ' /> The horse fell too</label>');
+  html.push('<div class="f-label">What happened (optional)</div><textarea id="fall-comment" class="f-input" rows="2">' + escapeHtml(fallForm.comment) + '</textarea>');
+
+  if (fallForm.mode === 'steward') {
+    html.push('<label class="flex items-center gap-2 mt-3 text-[14px] font-bold text-[#B42318]"><input id="fall-urgent" type="checkbox"' + (fallForm.urgent ? ' checked' : '') + ' /> Medic needed now</label>'
+      + '<div class="text-[12px] text-[#6B6A65] mt-1">The medics get an alert on their phones. In an emergency also use the radio or call 111.</div>');
+  } else {
+    html.push('<div class="f-label">Your check</div>'
+      + '<button type="button" class="out-btn grey' + (fallForm.outcome === 0 ? ' on' : '') + '" data-outcome="0" onclick="fallPickOutcome(0)">Check later</button><div class="h-2"></div>'
+      + outcomeButtons(fallForm.outcome, 'fallPickOutcome')
+      + '<div class="f-label">Medic comment (only medics see this)</div><textarea id="fall-medcomment" class="f-input" rows="2">' + escapeHtml(fallForm.medicComment) + '</textarea>');
+  }
+  if (fallForm.msg) html.push('<div id="fall-msg" class="text-[13px] font-semibold text-[#B42318] mt-2">' + escapeHtml(fallForm.msg) + '</div>');
+  html.push('<button type="button" id="fall-save" class="fall-btn mt-4" onclick="saveFall()"' + (fallForm.saving ? ' disabled' : '') + '>' + (fallForm.saving ? 'Saving…' : 'Save fall') + '</button>');
+  body.innerHTML = html.join('');
+  if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el && el.focus) { try { el.focus(); if (el.setSelectionRange && el.type !== 'time') el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} }
+  }
+}
+
+window.fallSearchInput = function () { captureFallInputs(); renderFallForm(); };
+window.fallPersonMode = function (on) { captureFallInputs(); fallForm.personMode = !!on; fallForm.riderAutoID = 0; fallForm.recent = []; renderFallForm(); };
+window.fallPickRider = function (id) {
+  captureFallInputs();
+  fallForm.riderAutoID = entityId(id);
+  fallForm.recent = [];
+  fallForm.query = '';
+  const r = fallRider();
+  if (r) defaultHorse(r); else fallForm.horseAutoID = 0;
+  renderFallForm();
+  if (fallForm.mode === 'medic' && fallForm.riderAutoID) loadRecentFalls(fallForm.riderAutoID);
+};
+window.fallPickHorse = function (id) { captureFallInputs(); fallForm.horseAutoID = entityId(id); renderFallForm(); };
+window.fallPickWhere = function (p) { captureFallInputs(); fallForm.where = fallForm.where === p ? '' : p; renderFallForm(); };
+window.fallPickSeverity = function (id) { captureFallInputs(); fallForm.severity = Number(id) || 0; renderFallForm(); };
+window.fallPickOutcome = function (id) { captureFallInputs(); fallForm.outcome = Number(id); renderFallForm(); };
+window.fallUseExisting = function (incidentId) {
+  const id = fallForm.riderAutoID;
+  window.closeFallForm();
+  if (getStewardsScreen() !== 'medic') window.openMedic();
+  window.openMedicRider(id, incidentId);
+};
+
+window.saveFall = async function () {
+  if (fallForm.saving) return;
+  captureFallInputs();
+  const eventNo = entityId(state.session && state.session.eventNo);
+  const person = String(fallForm.personName || '').trim();
+  fallForm.msg = '';
+  if (!fallForm.riderAutoID && !(fallForm.personMode && person)) fallForm.msg = 'Pick the rider, or tap "Not on the entry list" and type their name.';
+  else if (!fallForm.severity) fallForm.msg = 'Pick how the rider landed (Unknown is fine).';
+  else if (fallForm.mode === 'medic' && fallForm.outcome < 0) fallForm.msg = 'Pick your check result, or Check later.';
+  else if (fallForm.mode === 'medic' && fallForm.outcome > 0 && !fallForm.riderAutoID) fallForm.msg = 'A check result needs a rider from the entry list. Pick Check later for someone not entered.';
+  if (fallForm.msg) { renderFallForm(); return; }
+  const r = fallRider();
+  const body = {
+    EventNo: eventNo, RiderAutoID: fallForm.riderAutoID, PersonName: fallForm.riderAutoID ? null : person,
+    HorseAutoID: fallForm.horseAutoID, TimeTableID: 0, Severity: fallForm.severity, HorseFell: !!fallForm.horseFell,
+    LocationText: String(fallForm.where || '').trim(), Comment: String(fallForm.comment || '').trim(), TimeNz: fallForm.time || '',
+    MedicNeededNow: fallForm.mode === 'steward' && !!fallForm.urgent, ClientIncidentId: fallForm.clientId,
+    FromMedicScreen: fallForm.mode === 'medic', StatusID: fallForm.mode === 'medic' ? Math.max(0, fallForm.outcome) : 0,
+    MedicComment: fallForm.mode === 'medic' ? String(fallForm.medicComment || '').trim() : '', ClientCheckId: fallForm.checkId
+  };
+  fallForm.saving = true;
+  renderFallForm();
+  const out = await postOrQueue('fall', '/api/stewards/fall', body, 'Fall for ' + (r ? riderDisplayName(r) : person));
+  fallForm.saving = false;
+  if (!out.ok) { fallForm.msg = out.error; renderFallForm(); return; }
+  window.closeFallForm();
+  try {
+    alert(out.queued ? 'No signal: the fall is saved on this phone and sends by itself when signal is back.'
+      + (body.MedicNeededNow ? ' The medics are NOT alerted yet: use the radio or phone.' : '')
+      : (fallForm.mode === 'medic' ? 'Fall saved.' : 'Fall saved. The medics have been alerted.'));
+  } catch (_) {}
+  renderOutboxNotes();
+  if (!out.queued) { loadMedStatus(); if (getStewardsScreen() === 'medic') loadMedicFalls(); }
+};
+
+window.addEventListener('online', () => { try { flushOutbox(); } catch (_) {} });
+
+// A tapped fall alert opens the Medic screen (sw.js posts this when the app is already open).
+try {
+  if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      const d = ev && ev.data;
+      if (!d || d.type !== 'STEWARDS_PUSH_OPEN') return;
+      if (/screen=medic/.test(String(d.url || '')) && mayUseMedic() && getStewardsScreen() !== 'medic') window.openMedic();
+    });
+  }
+} catch (_) {}
 
 // --------------- Settings / sign-in ---------------
 
@@ -2312,6 +3227,10 @@ window.updateRiderPushStatus = async function () {
 
 
 function getStewardsScreen() {
+  const mr = document.getElementById('screen-medicrider');
+  if (mr && !mr.classList.contains('hidden')) return 'medicrider';
+  const md = document.getElementById('screen-medic');
+  if (md && !md.classList.contains('hidden')) return 'medic';
   const rd = document.getElementById('screen-rider');
   if (rd && !rd.classList.contains('hidden')) return 'rider';
   const cl = document.getElementById('screen-class');
@@ -2336,6 +3255,8 @@ function screenHistoryUrl(screen) {
   if (screen === 'stewards') return location.pathname + '#stewards';
   if (screen === 'rider') return location.pathname + '#rider';
   if (screen === 'class') return location.pathname + '#class';
+  if (screen === 'medic') return location.pathname + '#medic';
+  if (screen === 'medicrider') return location.pathname + '#medicrider';
   return location.pathname;
 }
 
@@ -2456,6 +3377,11 @@ function showCloseAppConfirm() {
 }
 
 function closeTopOverlayIfOpen() {
+  const fallModal = document.getElementById('fall-modal');
+  if (isOverlayVisible(fallModal)) {
+    try { window.closeFallForm(); } catch (_) {}
+    return true;
+  }
   const closeMod = document.getElementById('close-app-confirm-modal');
   if (closeMod) {
     try { closeMod.remove(); } catch (_) {}
@@ -2478,7 +3404,9 @@ function navigateAppBack() {
   window._fromPopState = true;
   try {
     const sc = getStewardsScreen();
-    if (sc === 'rider') window.closeRiderDetails();
+    if (sc === 'medicrider') window.closeMedicRider();
+    else if (sc === 'medic') window.closeMedic();
+    else if (sc === 'rider') window.closeRiderDetails();
     else if (sc === 'class') window.closeTimetable();
     else if (sc === 'stewards') window.closeStewards();
   } catch (e) {
@@ -2776,3 +3704,6 @@ window.addEventListener('offline', () => {
 window.resolveEventAndLoad = resolveEventAndLoad;
 window.filterRiders = filterRiders;
 window.filterTimetables = filterTimetables;
+window.medPill = medPill;
+window.medState = medState;
+window.readOutbox = readOutbox;

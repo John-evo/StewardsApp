@@ -1,6 +1,6 @@
 {
-  "build": "2026-12-08-details2",
-  "version": "2026-12-08-details2",
+  "build": "2026-12-09-medic1",
+  "version": "2026-12-09-medic1",
   "app": "EvoStewards",
   "notes": "Fix: rider Details (and Timetables) failed on the live server with a data-type mismatch reading the database, and the phone wrongly said 'No signal'. Details now loads; a server error now says 'server error' instead of blaming the signal. Earlier: 2026-12-07-details1 rider Details, tt1 Timetables, riders1 rider list, 2026-11-30-std1 first version."
 }

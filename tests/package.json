@@ -1,6 +1,6 @@
 {
   "name": "stewards-app-tests",
   "private": true,
-  "scripts": { "test": "node standard.test.js && node login-email.test.js" },
+  "scripts": { "test": "node standard.test.js && node login-email.test.js && node medic.test.js" },
   "devDependencies": { "jsdom": "^26.0.0" }
 }

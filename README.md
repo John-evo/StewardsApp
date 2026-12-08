@@ -14,8 +14,14 @@ bundle id `nz.evoevents.stewards`.
   AppCode `Stewards`), from `EventWindow.DaysBefore` (2) days before the start, NZ date. Otherwise the test event
   (`tblApps.TestEventNo`, appsettings `TestEventNo` only as a fallback) for people the shared test event rule allows.
   Not listed: the home screen says so and checks again every 30 seconds.
-- Home: one **Stewards** button, which opens an empty Stewards screen. Medics and Yarding come later, each its own
-  `tblAppScreens` screen and home button.
+- Home: one button per screen the person has on the event (`authorizedScreens`): **Stewards** (rider list,
+  timetables, rider details) and **Medic**. Yarding comes later.
+- Rider falls + medic checks (9 Dec 2026, Evo.Common `EvoRiderMedical`, all in `tblIncidents_Events`): status pills
+  (`GET /api/medical/status`), stewards **+ Add rider fall** (`POST /api/stewards/fall`, alerts the medics), Medic screen
+  (Needs check / Today / Not cleared / Riders, `GET /api/medic/falls`), rider sheet with contacts, history and comments
+  (`GET /api/medic/rider`), record the check (`POST /api/medic/check`), ESNZ tick (`POST /api/medic/esnz`), **Rider came
+  to me** (fall + check in one save, duplicate warning for falls in the last 2 hours). No-signal outbox on the phone.
+  SQL: evo-server-common `sql/004_rider_medical.sql`, then `sql/03_medic_screen.sql` (Medic role 1051926308).
 - Help per screen (`wwwroot/training/Stewards_Help.html`, Part 1 normal operation, Part 2 exceptions).
 - Store groundwork: `capacitor.config.ts`, `package.json` (Capacitor 8.5.2, same versions as SJ), `index.html`
   entry page (tells the OTA updater the bundle loaded), safe-area CSS, Android Back via `evo-native.js`,
@@ -30,6 +36,7 @@ StewardsApp/
   evo-server-common/       shared server code (git submodule)
   capacitor.config.ts, package.json, tailwind.config.js, tailwind-src.css
   sql/01_stewards_app.sql  tblApps / tblAppScreens / tblAppRoleScreens rows (02_undo.sql)
+  sql/03_medic_screen.sql  Medic screen + Medic role (03_medic_screen_undo.sql)
   tests/                   jsdom tests of the real page (cd tests && npm install && npm test)
   StewardsApi/
     Program.cs             SSM secrets, shared sign-in, /api/event/current, push, OTA, /api/stewards/summary
