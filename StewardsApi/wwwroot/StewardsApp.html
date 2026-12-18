@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <script>
   (function () {
-    var BUILD = '2026-12-18-message1';
+    var BUILD = '2026-12-18-recheck1';
     window.STEWARDS_HTML_BUILD = BUILD;
     window.STEWARDS_PWA_FLAG = 'stewards_pwa_installed_v1';
     // Hide Install buttons before first paint when this is already the home-screen app.
@@ -134,6 +134,7 @@
     .out-btn.green.on { background: #146C4E; border-color: #146C4E; color: #fff; }
     .out-btn.red.on { background: #B42318; border-color: #B42318; color: #fff; }
     .out-btn.grey.on { background: #4A4943; border-color: #4A4943; color: #fff; }
+    .recheck-box { border-left: 3px solid #B42318; padding: 2px 0 4px 10px; }
     .f-label { font-size: 11px; font-weight: 800; color: #1E3A5F; text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
     .f-input { width: 100%; border: 1px solid rgba(28,27,24,.18); border-radius: 12px; padding: 10px 12px; font-size: 16px; background: #fff; }
     .fall-card { cursor: pointer; }
@@ -554,7 +555,7 @@
   -->
   <script>
   (function () {
-    var FALLBACK = '2026-12-18-message1';
+    var FALLBACK = '2026-12-18-recheck1';
     // This page's own version: app.js reloads the page once if it does not match (evo-update.js).
     window.__EVO_PAGE_VERSION = FALLBACK;
     function appBase() {

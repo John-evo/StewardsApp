@@ -25,7 +25,7 @@ const R = (id, first, last, backs, horses) => ({ RiderAutoID: id, FirstName: fir
   Entries: horses.map((h, i) => ({ BackNo: backs[i] || 0, HorseAutoID: 500 + i + id * 10, HorseName: h })) });
 const RIDERS = [R(1, 'Red', 'Rider', [11], ['Rusty']), R(2, 'Amber', 'Ames', [22], ['Ace', 'Bolt']), R(3, 'Green', 'Gill', [33], ['Gem'])];
 const STATUSES = [
-  { RiderAutoID: 1, Colour: 'red', Code: 'stood-down-today', Label: 'Stood down today', SinceNz: NOW.day + 'T10:00:00', UntilNz: null },
+  { RiderAutoID: 1, Colour: 'red', Code: 'stood-down-event', Label: 'Stood down for event', SinceNz: NOW.day + 'T10:00:00', UntilNz: null },
   { RiderAutoID: 2, Colour: 'amber', Code: 'check', Label: 'Medic check', SinceNz: NOW.day + 'T10:05:00', UntilNz: null },
   { RiderAutoID: 3, Colour: 'green', Code: 'cleared', Label: 'Cleared 10:30', SinceNz: NOW.day + 'T10:30:00', UntilNz: null }
 ];
@@ -36,7 +36,7 @@ const F = (o) => Object.assign({ IncidentID: 0, EventNo: 77, RiderAutoID: 0, Rid
 const FALLS = [
   F({ IncidentID: 901, RiderAutoID: 2, RiderName: 'Amber Ames', BackNo: 22, HorseName: 'Ace' }),
   F({ IncidentID: 902, RiderAutoID: 1, RiderName: 'Red Rider', BackNo: 11, HorseName: 'Rusty', Where: 'Ring 2', Source: 'SJ scorer (elimination)',
-    MedicStatusID: 2, MedicStatusLabel: 'Stood down today', CheckedAtNz: '10:20', CheckedBy: 'Dr Who' }),
+    MedicStatusID: 3, MedicStatusLabel: 'Stood down for event', CheckedAtNz: '10:20', CheckedBy: 'Dr Who' }),
   F({ IncidentID: 903, RiderAutoID: 3, RiderName: 'Green Gill', BackNo: 33, DateNz: '2026-01-02', TimeNz: '09:00', MedicStatusID: 1, MedicStatusLabel: 'Cleared to ride' })
 ];
 
@@ -56,7 +56,7 @@ async function boot(net, pre) {
     if (/medic\/falls/.test(u)) return resp(200, { success: true, eventNo: 77, loadedAt: '2026-12-09T01:00:00Z', falls: FALLS, statuses: STATUSES });
     if (/medic\/rider\?/.test(u)) {
       const id = Number((u.match(/riderAutoID=(-?\d+)/) || [])[1]);
-      const hist = FALLS.filter(f => f.RiderAutoID === id).map(f => Object.assign({}, f, { MedicComment: f.MedicStatusID ? '09/12 10:20 Stood down today: sore neck' : '' }));
+      const hist = FALLS.filter(f => f.RiderAutoID === id).map(f => Object.assign({}, f, { MedicComment: f.MedicStatusID ? '09/12 10:20 Stood down for event: sore neck' : '' }));
       return resp(200, { success: true, rider: { PhoneMobile: '021 555 123', PhonesHidden: false, AgeKnown: true, Age: 15, Under18: true,
         AfterHours: { Name: 'Mum', Phone: '027 111' }, AccountHolders: [{ Name: 'Dad', Phone: '027 222' }] },
         history: hist, status: STATUSES.find(s => s.RiderAutoID === id) || null });
@@ -113,12 +113,12 @@ async function signedIn(net, pre) {
     let q = quiet(); w.openStewards(); await wait(); q();
     check('pills: status read for the event', calls.some(c => /medical\/status\?eventNo=77/.test(c.u)));
     const row = (id) => w.document.querySelector('#stewards-rider-list [data-rider="' + id + '"]');
-    check('pills: red rider shows Stood down today', row(1) && row(1).querySelector('.med-red') && /Stood down today/.test(row(1).textContent));
+    check('pills: red rider shows Stood down for event', row(1) && row(1).querySelector('.med-red') && /Stood down for event/.test(row(1).textContent));
     check('pills: amber rider shows Medic check', row(2) && row(2).querySelector('.med-amber') && /Medic check/.test(row(2).textContent));
     check('pills: green rider shows Cleared', row(3) && row(3).querySelector('.med-green'));
-    check('pills: kept on the phone (labels only)', /Stood down today/.test(w.localStorage.getItem('stewards_medstatus_v1_77') || ''));
+    check('pills: kept on the phone (labels only)', /Stood down for event/.test(w.localStorage.getItem('stewards_medstatus_v1_77') || ''));
     w.openRiderDetails(1);
-    check('details: pill on the rider header', /Stood down today/.test(w.document.getElementById('rider-med').textContent));
+    check('details: pill on the rider header', /Stood down for event/.test(w.document.getElementById('rider-med').textContent));
     w.closeRiderDetails();
   }
 
@@ -212,7 +212,7 @@ async function signedIn(net, pre) {
     check('medic Needs check: count', /1 fall needs a check/.test(w.document.getElementById('medic-count').textContent));
     w.setMedicView('today');
     check('medic Today: today\'s falls incl. checked', JSON.stringify(cards()) === JSON.stringify([901, 902]), cards().join(','));
-    check('medic Today: who recorded it and the result', /SJ scorer \(elimination\)/.test(w.document.getElementById('medic-list').textContent) && /Checked 10:20: Stood down today/.test(w.document.getElementById('medic-list').textContent));
+    check('medic Today: who recorded it and the result', /SJ scorer \(elimination\)/.test(w.document.getElementById('medic-list').textContent) && /Checked 10:20: Stood down for event/.test(w.document.getElementById('medic-list').textContent));
     w.setMedicView('red');
     const riders = () => [...w.document.querySelectorAll('#medic-list [data-rider]')].map(e => Number(e.getAttribute('data-rider')));
     check('medic Not cleared: red riders only', JSON.stringify(riders()) === JSON.stringify([1]), riders().join(','));
@@ -245,6 +245,43 @@ async function signedIn(net, pre) {
     check('rider sheet: back to Medic', !hidden(w, 'screen-medic'));
   }
 
+  // 5b. Recheck (John, 18 Dec 2026; was "Stood down today"): editable time, default 2 hours, before tomorrow
+  {
+    const { w, calls } = await signedIn({});
+    let q = quiet(); w.openMedic(); await wait(100); w.openMedicRider(2, 901); await wait(100); q();
+    const outs = Array.from(w.document.querySelectorAll('#mr-check [data-outcome]')).map(b => b.textContent);
+    check('recheck: outcome reads Recheck, no Stood down today', outs.includes('Recheck') && !outs.some(t => /Stood down today/.test(t)), outs.join('|'));
+    check('recheck: no time box until Recheck picked', !w.document.getElementById('recheck-time'));
+    w.pickMedicOutcome(2);
+    const box = w.document.getElementById('recheck-time');
+    check('recheck: time box shown, defaults to 2 hours from now', box && box.value === w.recheckDefault(2) && box.type === 'time', box && box.value);
+    check('recheck: quick picks up to Before midnight', /Before midnight/.test(w.document.getElementById('recheck-box').textContent));
+    w.document.getElementById('mr-comment').value = 'Dizzy';
+    w.setMedicRecheck('00:00');
+    q = quiet(); await w.saveMedicCheck(); q();
+    check('recheck: a time already gone is refused', /later than now/.test(w.document.getElementById('mr-msg').textContent) && !calls.some(c => /medic\/check/.test(c.u)));
+    check('recheck: comment kept while picking the time', w.document.getElementById('mr-comment').value === 'Dizzy');
+    w.setMedicRecheck('23:59');
+    q = quiet(); await w.saveMedicCheck(); await wait(); q();
+    const chk = calls.find(c => /medic\/check/.test(c.u));
+    check('recheck: POST has StatusID 2 and the edited time', chk && chk.body.StatusID === 2 && chk.body.RecheckAtNz === '23:59' && chk.body.Comment === 'Dizzy', chk && JSON.stringify(chk.body));
+  }
+  {
+    const saved = STATUSES.slice();
+    STATUSES.splice(0, STATUSES.length,
+      { RiderAutoID: 1, Colour: 'amber', Code: 'recheck-due', Label: 'Recheck due 11:00', SinceNz: NOW.day + 'T09:00:00', UntilNz: NOW.day + 'T11:00:00' },
+      { RiderAutoID: 3, Colour: 'red', Code: 'recheck', Label: 'Recheck 23:30', SinceNz: NOW.day + 'T10:30:00', UntilNz: NOW.day + 'T23:30:00' });
+    const { w, calls } = await signedIn({});
+    let q = quiet(); w.openMedic(); await wait(100); q();
+    const list = w.document.getElementById('medic-list');
+    check('recheck due: rider listed on Needs check', !!list.querySelector('[data-rider="1"]') && /Recheck due 11:00/.test(list.textContent), list.textContent.slice(0, 200));
+    check('recheck due: count says rechecks due', /1 recheck due/.test(w.document.getElementById('medic-count').textContent), w.document.getElementById('medic-count').textContent);
+    q = quiet(); w.openMedicRider(3, 0); await wait(100); w.pickMedicOutcome(1); await w.saveMedicCheck(); await wait(); q();
+    const chk = calls.find(c => /medic\/check/.test(c.u));
+    check('recheck: clearing at the recheck needs no comment', chk && chk.body.StatusID === 1 && chk.body.RecheckAtNz === '', chk && JSON.stringify(chk.body));
+    STATUSES.splice(0, STATUSES.length, ...saved);
+  }
+
   // 6. Medic: Rider came to me
   {
     const { w, calls } = await signedIn({});
@@ -262,6 +299,7 @@ async function signedIn(net, pre) {
     q = quiet(); await w.saveFall(); await wait(); q();
     const b = (calls.find(c => /stewards\/fall/.test(c.u)) || {}).body || {};
     check('came to me: fall + check in one save', b.FromMedicScreen === true && b.StatusID === 2 && b.MedicComment === 'Headache' && b.RiderAutoID === 2, JSON.stringify(b));
+    check('came to me: Recheck sends the recheck time (default 2 h)', b.RecheckAtNz === w.recheckDefault(2) && /^\d\d:\d\d$/.test(b.RecheckAtNz), b.RecheckAtNz);
     w.openFallForm('medic', 2);
     q = quiet(); await wait(100); q();
     w.fallUseExisting(901);

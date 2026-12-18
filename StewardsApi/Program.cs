@@ -579,7 +579,7 @@ try
                 check = await EvoRiderMedical.RecordCheckAsync(conn, new EvoRiderMedical.CheckReport
                 {
                     EventNo = req.EventNo, RiderAutoID = req.RiderAutoID, IncidentID = incidentId, StatusID = req.StatusID,
-                    Comment = req.MedicComment, CheckedByRiderAutoID = caller, ClientCheckId = req.ClientCheckId
+                    Comment = req.MedicComment, CheckedByRiderAutoID = caller, ClientCheckId = req.ClientCheckId, RecheckAtNz = req.RecheckAtNz
                 }, tx);
                 if (!check.Ok)
                 {

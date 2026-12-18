@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-18-message1';
+const APP_VERSION = '2026-12-18-recheck1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -1354,11 +1354,48 @@ const medState = { eventNo: 0, byRider: {}, loadedAt: '', loading: false, timer:
 const medic = { eventNo: 0, falls: [], loadedAt: '', loading: false, error: '', view: 'needs', query: '' };
 const MED_OUTCOMES = [
   { id: 1, label: 'Cleared to ride', cls: 'green' },
-  { id: 2, label: 'Stood down today', cls: 'red' },
+  { id: 2, label: 'Recheck', cls: 'red' },
   { id: 3, label: 'Stood down for event', cls: 'red' },
   { id: 4, label: 'Concussion (blue card, 21 days)', cls: 'red' },
   { id: 5, label: 'Referred to hospital / GP', cls: 'red' }
 ];
+// "Recheck" (John, 18 Dec 2026; was "Stood down today"): not cleared until the recheck time, editable, default 2 hours,
+// always before tomorrow. Once the time passes the rider shows amber "Recheck due" until the medic sees them again.
+const MED_RECHECK = 2;
+const RECHECK_HOURS = [2, 3, 4];
+
+function hhmmToMin(t) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+}
+function minToHhmm(min) {
+  return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+}
+/** Now + hours (NZ), cut to 23:59 so it is always before tomorrow. */
+function recheckDefault(hours) {
+  const now = hhmmToMin(nowHHMM());
+  return minToHhmm(Math.min(now + Math.round((hours || 2) * 60), 23 * 60 + 59));
+}
+/** The time box and quick picks shown under Recheck. */
+function recheckBlock(value, setFn) {
+  const now = hhmmToMin(nowHHMM());
+  const chips = RECHECK_HOURS.filter(h => now + h * 60 <= 23 * 60 + 59).map(h => {
+    const t = recheckDefault(h);
+    return '<button type="button" class="opt-btn' + (value === t ? ' on' : '') + '" onclick="' + setFn + '(\'' + t + '\')">' + h + ' h (' + t + ')</button>';
+  });
+  chips.push('<button type="button" class="opt-btn' + (value === '23:59' ? ' on' : '') + '" onclick="' + setFn + '(\'23:59\')">Before midnight</button>');
+  return '<div class="recheck-box mt-2 mb-1" id="recheck-box"><div class="f-label" style="margin-top:0">Recheck at (today)</div>'
+    + '<input id="recheck-time" type="time" class="f-input" value="' + escapeHtml(value || '') + '" oninput="' + setFn + '(this.value, true)" />'
+    + '<div class="flex flex-wrap gap-2 mt-2">' + chips.join('') + '</div></div>';
+}
+/** Problem with the recheck time, or ''. */
+function recheckProblem(value) {
+  const t = hhmmToMin(value);
+  if (t < 0) return 'Pick the recheck time.';
+  if (t <= hhmmToMin(nowHHMM())) return 'Pick a recheck time later than now (today, before midnight).';
+  return '';
+}
+
 const FALL_SEVERITIES = [
   { id: 1, label: 'Landed on feet' },
   { id: 2, label: 'Walked away' },
@@ -1709,6 +1746,10 @@ function medicNeedsList() {
   });
 }
 
+function medicRecheckDueList() {
+  return Object.values(medState.byRider).filter(s => String(detField(s, 'Code')) === 'recheck-due');
+}
+
 function medicRedList() {
   return Object.values(medState.byRider).filter(s => String(detField(s, 'Colour')) === 'red');
 }
@@ -1747,9 +1788,12 @@ function renderMedic() {
   let count = '';
   if (medic.view === 'needs') {
     const list = medicNeedsList();
-    count = list.length + (list.length === 1 ? ' fall needs' : ' falls need') + ' a check';
-    html = list.length ? list.map(fallCard).join('')
-      : (medic.loadedAt ? '<div class="card p-4 text-sm text-[#6B6A65]">No falls waiting for a check.</div>' : '');
+    const due = medicRecheckDueList();
+    count = list.length + (list.length === 1 ? ' fall needs' : ' falls need') + ' a check'
+      + (due.length ? ' · ' + due.length + (due.length === 1 ? ' recheck' : ' rechecks') + ' due' : '');
+    html = due.map(s => medicRiderRow(entityId(detField(s, 'RiderAutoID')), 'Recheck time has passed: see the rider again.')).join('')
+      + (list.length ? list.map(fallCard).join('')
+      : (medic.loadedAt && !due.length ? '<div class="card p-4 text-sm text-[#6B6A65]">No falls waiting for a check.</div>' : ''));
   } else if (medic.view === 'today') {
     const today = nzTodayKey();
     const list = medic.falls.filter(f => String(detField(f, 'DateNz') || '') === today);
@@ -1795,7 +1839,7 @@ window.turnOnMedicAlerts = async function () {
 // ----- Medic rider sheet -----
 
 const medicRider = { riderAutoID: 0, incidentId: 0, loading: false, data: null, history: [], status: null, error: '',
-  pickIncident: 0, outcome: 0, saving: false, msg: '', from: 'medic' };
+  pickIncident: 0, outcome: 0, recheck: '', saving: false, msg: '', from: 'medic' };
 
 window.openMedicRider = function (riderAutoID, incidentId) {
   const id = entityId(riderAutoID);
@@ -1804,6 +1848,7 @@ window.openMedicRider = function (riderAutoID, incidentId) {
   medicRider.incidentId = entityId(incidentId);
   medicRider.pickIncident = medicRider.incidentId;
   medicRider.outcome = 0;
+  medicRider.recheck = '';
   medicRider.data = null;
   medicRider.history = [];
   medicRider.status = medStatusOf(id);
@@ -1878,9 +1923,10 @@ function fallShortLine(f) {
   return [when, String(detField(f, 'Where') || ''), String(detField(f, 'SeverityLabel') || '')].filter(Boolean).join(' · ');
 }
 
-function outcomeButtons(selected, handler) {
+function outcomeButtons(selected, handler, recheck, recheckFn) {
   return MED_OUTCOMES.map(o => '<button type="button" class="out-btn ' + o.cls + (selected === o.id ? ' on' : '') + '" data-outcome="' + o.id + '" onclick="'
-    + handler + '(' + o.id + ')">' + escapeHtml(o.label) + '</button>').join('<div class="h-2"></div>');
+    + handler + '(' + o.id + ')">' + escapeHtml(o.label) + '</button>'
+    + (o.id === MED_RECHECK && selected === MED_RECHECK && recheckFn ? recheckBlock(recheck, recheckFn) : '')).join('<div class="h-2"></div>');
 }
 
 function renderMedicRider() {
@@ -1895,7 +1941,7 @@ function renderMedicRider() {
   if (!body) return;
   const html = [];
   const s = medicRider.status;
-  const isRed = s && String(detField(s, 'Colour')) === 'red';
+  const isRed = s && String(detField(s, 'Colour')) === 'red' && String(detField(s, 'Code')) !== 'recheck';
   const blueCard = s && String(detField(s, 'Code')) === 'esnz-blue-card';
 
   // 1. Record the check
@@ -1912,7 +1958,7 @@ function renderMedicRider() {
     + (open.length ? '<div class="text-[12px] text-amber-900 mb-1">' + open.length + (open.length === 1 ? ' fall' : ' falls') + ' at this event not checked yet.</div>' : '')
     + (blueCard ? '<div class="text-[12px] text-[#B42318] font-semibold mb-1">ESNZ has this rider on a blue card. Only ESNZ can lift it.</div>' : '')
     + pick
-    + '<div class="f-label">Outcome</div>' + outcomeButtons(medicRider.outcome, 'pickMedicOutcome')
+    + '<div class="f-label">Outcome</div>' + outcomeButtons(medicRider.outcome, 'pickMedicOutcome', medicRider.recheck, 'setMedicRecheck')
     + '<div class="f-label">Comment (only medics see this)</div>'
     + '<textarea id="mr-comment" class="f-input" rows="3" placeholder="' + (isRed ? 'Needed to clear: e.g. GP clearance letter seen' : 'Optional') + '"></textarea>'
     + (medicRider.msg ? '<div id="mr-msg" class="text-[13px] font-semibold mt-2 ' + (/^Saved|^Waiting/.test(medicRider.msg) ? 'text-[#146C4E]' : 'text-[#B42318]') + '">' + escapeHtml(medicRider.msg) + '</div>' : '')
@@ -1976,7 +2022,12 @@ function renderMedicRider() {
 
 window.pickMedicOutcome = function (id) {
   medicRider.outcome = Number(id) || 0;
-  document.querySelectorAll('#mr-check [data-outcome]').forEach(b => b.classList.toggle('on', Number(b.getAttribute('data-outcome')) === medicRider.outcome));
+  if (medicRider.outcome === MED_RECHECK && !medicRider.recheck) medicRider.recheck = recheckDefault(2);
+  renderMedicRider();
+};
+window.setMedicRecheck = function (t, typing) {
+  medicRider.recheck = String(t || '').slice(0, 5);
+  if (!typing) renderMedicRider();
 };
 
 window.saveMedicCheck = async function () {
@@ -1987,14 +2038,19 @@ window.saveMedicCheck = async function () {
   const commentEl = document.getElementById('mr-comment');
   const comment = commentEl ? commentEl.value.trim() : '';
   const s = medicRider.status;
-  if (medicRider.outcome === 1 && s && String(detField(s, 'Colour')) === 'red' && String(detField(s, 'Code')) !== 'esnz-blue-card' && !comment) {
+  if (medicRider.outcome === 1 && s && String(detField(s, 'Colour')) === 'red' && !['esnz-blue-card', 'recheck'].includes(String(detField(s, 'Code'))) && !comment) {
     medicRider.msg = 'This rider is ' + String(detField(s, 'Label') || 'not cleared').toLowerCase() + '. Add a comment to clear them (for example: GP clearance seen).';
     renderMedicRider();
     return;
   }
+  if (medicRider.outcome === MED_RECHECK) {
+    const bad = recheckProblem(medicRider.recheck);
+    if (bad) { medicRider.msg = bad; renderMedicRider(); return; }
+  }
   const incidentEl = document.getElementById('mr-incident');
   const incidentId = incidentEl ? Number(incidentEl.value) || 0 : medicRider.pickIncident;
-  const body = { EventNo: eventNo, RiderAutoID: id, IncidentID: incidentId, StatusID: medicRider.outcome, Comment: comment, ClientCheckId: newClientId('chk') };
+  const body = { EventNo: eventNo, RiderAutoID: id, IncidentID: incidentId, StatusID: medicRider.outcome, Comment: comment, ClientCheckId: newClientId('chk'),
+    RecheckAtNz: medicRider.outcome === MED_RECHECK ? medicRider.recheck : '' };
   medicRider.saving = true;
   medicRider.msg = '';
   renderMedicRider();
@@ -2005,6 +2061,7 @@ window.saveMedicCheck = async function () {
   } else {
     medicRider.msg = out.queued ? 'Waiting to send (no signal). It sends by itself when signal is back.' : 'Saved.';
     medicRider.outcome = 0;
+    medicRider.recheck = '';
     if (commentEl) commentEl.value = '';
     const cEl = document.getElementById('mr-comment');
     if (cEl) cEl.value = '';
@@ -2025,12 +2082,12 @@ window.toggleEsnzNotified = async function (incidentId, on) {
 // ----- Add rider fall (stewards) / Rider came to me (medics) -----
 
 const fallForm = { mode: 'steward', riderAutoID: 0, personMode: false, personName: '', horseAutoID: 0, severity: 0, horseFell: false,
-  where: '', time: '', comment: '', urgent: false, outcome: -1, medicComment: '', query: '', recent: [], saving: false, msg: '', clientId: '', checkId: '' };
+  where: '', time: '', comment: '', urgent: false, outcome: -1, recheck: '', medicComment: '', query: '', recent: [], saving: false, msg: '', clientId: '', checkId: '' };
 
 window.openFallForm = function (mode, riderAutoID) {
   if (!hasEntityId(state.session && state.session.eventNo)) return;
   Object.assign(fallForm, { mode: mode === 'medic' ? 'medic' : 'steward', riderAutoID: entityId(riderAutoID), personMode: false, personName: '',
-    horseAutoID: 0, severity: 0, horseFell: false, where: '', time: nowHHMM(), comment: '', urgent: false, outcome: -1, medicComment: '',
+    horseAutoID: 0, severity: 0, horseFell: false, where: '', time: nowHHMM(), comment: '', urgent: false, outcome: -1, recheck: '', medicComment: '',
     query: '', recent: [], saving: false, msg: '', clientId: newClientId('fall'), checkId: newClientId('chk') });
   const r = fallRider();
   if (r) defaultHorse(r);
@@ -2168,7 +2225,7 @@ function renderFallForm() {
   } else {
     html.push('<div class="f-label">Your check</div>'
       + '<button type="button" class="out-btn grey' + (fallForm.outcome === 0 ? ' on' : '') + '" data-outcome="0" onclick="fallPickOutcome(0)">Check later</button><div class="h-2"></div>'
-      + outcomeButtons(fallForm.outcome, 'fallPickOutcome')
+      + outcomeButtons(fallForm.outcome, 'fallPickOutcome', fallForm.recheck, 'fallSetRecheck')
       + '<div class="f-label">Medic comment (only medics see this)</div><textarea id="fall-medcomment" class="f-input" rows="2">' + escapeHtml(fallForm.medicComment) + '</textarea>');
   }
   if (fallForm.msg) html.push('<div id="fall-msg" class="text-[13px] font-semibold text-[#B42318] mt-2">' + escapeHtml(fallForm.msg) + '</div>');
@@ -2195,7 +2252,17 @@ window.fallPickRider = function (id) {
 window.fallPickHorse = function (id) { captureFallInputs(); fallForm.horseAutoID = entityId(id); renderFallForm(); };
 window.fallPickWhere = function (p) { captureFallInputs(); fallForm.where = fallForm.where === p ? '' : p; renderFallForm(); };
 window.fallPickSeverity = function (id) { captureFallInputs(); fallForm.severity = Number(id) || 0; renderFallForm(); };
-window.fallPickOutcome = function (id) { captureFallInputs(); fallForm.outcome = Number(id); renderFallForm(); };
+window.fallPickOutcome = function (id) {
+  captureFallInputs();
+  fallForm.outcome = Number(id);
+  if (fallForm.outcome === MED_RECHECK && !fallForm.recheck) fallForm.recheck = recheckDefault(2);
+  renderFallForm();
+};
+window.fallSetRecheck = function (t, typing) {
+  if (!typing) captureFallInputs();
+  fallForm.recheck = String(t || '').slice(0, 5);
+  if (!typing) renderFallForm();
+};
 window.fallUseExisting = function (incidentId) {
   const id = fallForm.riderAutoID;
   window.closeFallForm();
@@ -2213,6 +2280,7 @@ window.saveFall = async function () {
   else if (!fallForm.severity) fallForm.msg = 'Pick how the rider landed (Unknown is fine).';
   else if (fallForm.mode === 'medic' && fallForm.outcome < 0) fallForm.msg = 'Pick your check result, or Check later.';
   else if (fallForm.mode === 'medic' && fallForm.outcome > 0 && !fallForm.riderAutoID) fallForm.msg = 'A check result needs a rider from the entry list. Pick Check later for someone not entered.';
+  else if (fallForm.mode === 'medic' && fallForm.outcome === MED_RECHECK) fallForm.msg = recheckProblem(fallForm.recheck);
   if (fallForm.msg) { renderFallForm(); return; }
   const r = fallRider();
   const body = {
@@ -2221,7 +2289,8 @@ window.saveFall = async function () {
     LocationText: String(fallForm.where || '').trim(), Comment: String(fallForm.comment || '').trim(), TimeNz: fallForm.time || '',
     MedicNeededNow: fallForm.mode === 'steward' && !!fallForm.urgent, ClientIncidentId: fallForm.clientId,
     FromMedicScreen: fallForm.mode === 'medic', StatusID: fallForm.mode === 'medic' ? Math.max(0, fallForm.outcome) : 0,
-    MedicComment: fallForm.mode === 'medic' ? String(fallForm.medicComment || '').trim() : '', ClientCheckId: fallForm.checkId
+    MedicComment: fallForm.mode === 'medic' ? String(fallForm.medicComment || '').trim() : '', ClientCheckId: fallForm.checkId,
+    RecheckAtNz: fallForm.mode === 'medic' && fallForm.outcome === MED_RECHECK ? fallForm.recheck : ''
   };
   fallForm.saving = true;
   renderFallForm();
