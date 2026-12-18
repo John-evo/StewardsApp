@@ -249,16 +249,19 @@ async function boot(net, pre) {
     const dc = calls.find(c => /stewards\/rider\?/.test(c.u));
     check('details: loaded for the event and rider with the token', dc && /eventNo=2135888624/.test(dc.u) && /riderAutoID=7/.test(dc.u) && dc.auth === 'Bearer tok-1', dc && dc.u);
     check('details: age and under 18 shown', /Age 14 · under 18/.test(txt('rider-age')));
-    check('details: rider mobile with a Call link', /021 555 0101/.test(txt('rider-phones'))
+    check('details: rider mobile not shown, Call link has it (18 Dec)', !/021 555 0101/.test(txt('rider-phones'))
       && w.document.querySelector('#rider-phones a.call-btn').getAttribute('href') === 'tel:0215550101');
-    check('details: after-hours contact name and cell', /Jo Jones/.test(txt('rider-afterhours')) && /027 555 0199/.test(txt('rider-afterhours')));
-    check('details: account holder shown for under 18', /Sue Jones/.test(txt('rider-accountholder')) && /022 555 0123/.test(txt('rider-accountholder')));
+    check('details: after-hours contact name and cell', /Jo Jones/.test(txt('rider-afterhours')) && !/027 555 0199/.test(txt('rider-afterhours'))
+      && w.document.querySelector('#rider-afterhours a.call-btn').getAttribute('href') === 'tel:0275550199');
+    check('details: account holder shown for under 18', /Sue Jones/.test(txt('rider-accountholder')) && !/022 555 0123/.test(txt('rider-accountholder'))
+      && w.document.querySelector('#rider-accountholder a.call-btn').getAttribute('href') === 'tel:0225550123');
     check('details: each animal with back no and yard', /Dandy\s*#21\s*Yard A3/.test(txt('rider-animals')) && /Echo\s*#22\s*No yard/.test(txt('rider-animals')), txt('rider-animals'));
     check('details: contacts not saved on the phone', !Object.keys(w.localStorage).some(k => /0101|Sue Jones/.test(w.localStorage.getItem(k) || '')));
     w.closeRiderDetails();
     q = quiet(); w.openRiderDetails(8); await new Promise(r => setTimeout(r, 50)); q();
     check('details 18+: no account holder section', !w.document.getElementById('rider-accountholder') && /Age 35$/.test(txt('rider-age').trim()));
-    check('details: missing mobile says Not recorded, home shown', /Mobile\s*Not recorded/.test(txt('rider-phones')) && /06 555 0000/.test(txt('rider-phones')));
+    check('details: missing mobile says No number recorded, home has Call', /Mobile\s*No number recorded/.test(txt('rider-phones')) && !/06 555 0000/.test(txt('rider-phones'))
+      && !!w.document.querySelector('#rider-phones a.call-btn[href="tel:065550000"]'));
     check('details: no after-hours contact says so', /None given/.test(txt('rider-afterhours')));
     w.closeRiderDetails();
     q = quiet(); w.openRiderDetails(9); await new Promise(r => setTimeout(r, 50)); q();

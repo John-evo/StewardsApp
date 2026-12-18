@@ -386,6 +386,41 @@ try
         return Results.Ok(new { success = true, eventNo, rider = details });
     }).RequireAuthorization();
 
+    // Message button on rider Details (John, 18 Dec 2026): EvoEvents app notification if they have it, else a text; saved in
+    // tblTextSent. The number is looked up here, never sent by the phone. Test event: goes to the signed-in steward instead.
+    var messageChannels = new StewardsMessages.LiveChannels(connectionString, builder.Configuration, vapidPublic, vapidPrivate);
+    app.MapPost("/api/stewards/message", async (HttpContext http, StewardsMessages.SendRequest req) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenStewards))
+            return Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
+        var text = (req.Text ?? "").Trim();
+        if (text.Length == 0) return Results.BadRequest(new { success = false, message = "Type a message first." });
+        if (text.Length > StewardsMessages.MaxLength)
+            return Results.BadRequest(new { success = false, message = $"Please keep the message under {StewardsMessages.MaxLength} characters." });
+
+        int caller = StewardsAccess.Caller(http.User);
+        int testEventNo = await EffectiveTestEventNoAsync();
+        bool isTestEvent = testEventNo > 0 && req.EventNo == testEventNo;
+        var details = await StewardsRiderDetails.LoadAsync(conn, req.EventNo, req.RiderAutoID, false, EventWindow.Today);
+        if (details == null)
+            return Results.Json(new { success = false, message = "This rider is not entered at this event." }, statusCode: 404);
+        var recipient = StewardsMessages.PickRecipient(details, req.To, req.HolderAutoID);
+        if (recipient == null)
+            return Results.BadRequest(new { success = false, message = "That contact is not on this rider's details." });
+
+        var self = await StewardsMessages.LoadSelfAsync(conn, caller);
+        string stewardName = string.Join(" ", new[] { self?.FirstName, self?.LastName }.Select(s => (s ?? "").Trim()).Where(s => s.Length > 0));
+        if (stewardName.Length == 0) stewardName = "Steward " + caller;
+        if (isTestEvent) recipient = new StewardsMessages.Recipient(stewardName, self?.PhoneMobile ?? "", caller);
+
+        var eventDesc = await StewardsMessages.EventDescAsync(conn, req.EventNo);
+        var result = await StewardsMessages.SendAsync(messageChannels, recipient, req.EventNo, eventDesc, text, stewardName, isTestEvent);
+        Console.WriteLine($"[StewardsMsg] event {req.EventNo} rider {req.RiderAutoID} to={req.To} by {caller}: {result.Via} ok={result.Success}");
+        return Results.Ok(new { success = result.Success, via = result.Via, message = result.Message, devices = result.Devices });
+    }).RequireAuthorization();
+
     // ==================== STEWARD NOTES ON RIDERS (John, 9 Dec 2026) ====================
     // Interactions a steward had with a rider: every steward on the event sees them; who wrote / changed each is shown.
     IResult NotSteward() => Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);

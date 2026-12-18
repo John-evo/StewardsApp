@@ -24,7 +24,8 @@ public static class StewardsRiderDetails
     public sealed class AfterHoursRow { public string? AfterHoursContact { get; set; } public string? AfterHoursContactCell { get; set; } }
 
     public sealed record Animal(int HorseAutoID, string HorseName, int[] BackNos, string[] YardNos);
-    public sealed record Contact(string Name, string Phone);
+    /// <summary>RiderAutoID: the person's Evo account (account holder), 0 for the after-hours contact (name and cell only).</summary>
+    public sealed record Contact(string Name, string Phone, int RiderAutoID = 0);
     public sealed record Details(int RiderAutoID, string FirstName, string LastName, int? Age, bool AgeKnown, bool Under18,
         string PhoneMobile, string PhoneHome, Contact? AfterHours, Contact[] AccountHolders, Animal[] Animals, bool PhonesHidden,
         string[] RiderYardNos);
@@ -130,7 +131,7 @@ WHERE EventNo = @eventNo AND TRIM(IFNULL(YardNo, '')) <> ''
 
         var holderContacts = under18
             ? holders.Where(h => h.AutoID != rider.AutoID)
-                .Select(h => new Contact(Name(h.FirstName, h.LastName), Phone(string.IsNullOrWhiteSpace(h.PhoneMobile) ? h.PhoneHome : h.PhoneMobile)))
+                .Select(h => new Contact(Name(h.FirstName, h.LastName), Phone(string.IsNullOrWhiteSpace(h.PhoneMobile) ? h.PhoneHome : h.PhoneMobile), h.AutoID))
                 .Where(h => h.Name.Length > 0 || h.Phone.Length > 0).ToArray()
             : Array.Empty<Contact>();
 

@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <script>
   (function () {
-    var BUILD = '2026-12-09-roles1';
+    var BUILD = '2026-12-18-message1';
     window.STEWARDS_HTML_BUILD = BUILD;
     window.STEWARDS_PWA_FLAG = 'stewards_pwa_installed_v1';
     // Hide Install buttons before first paint when this is already the home-screen app.
@@ -114,6 +114,9 @@
     .det-val { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: #1C1B18; }
     .det-none { font-size: 13px; color: #8A8984; font-style: italic; font-weight: 400; }
     .call-btn { flex-shrink: 0; font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: 10px; background: #146C4E; color: #fff; text-decoration: none; }
+    .call-off { background: #C9CCC8; color: #fff; cursor: not-allowed; }
+    .det-btns { display: flex; gap: 8px; flex-shrink: 0; }
+    .msg-btn { flex-shrink: 0; font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: 10px; background: #fff; color: #1E3A5F; border: 1.5px solid #1E3A5F; cursor: pointer; }
     .chip-u18 { background: #FDECEC; color: #B42318; }
     .bn-badge { flex-shrink: 0; min-width: 44px; text-align: center; font-weight: 800; font-size: 15px; color: #1E3A5F; background: #E6ECF4; border-radius: 10px; padding: 6px 4px; font-variant-numeric: tabular-nums; }
     .card { background: #fff; border: 1px solid rgba(28,27,24,.09); border-radius: 12px; box-shadow: 0 1px 2px rgba(28,27,24,.05); }
@@ -425,6 +428,18 @@
     </div>
   </div>
 
+  <!-- Message a rider / contact (18 Dec 2026): EvoEvents app notification, else a text -->
+  <div id="msg-modal" onclick="if (event.target.id === 'msg-modal') closeMessageForm()"
+       class="hidden fixed inset-0 bg-black/70 z-[120] flex items-end sm:items-center justify-center">
+    <div onclick="event.stopImmediatePropagation()" class="bg-white w-full sm:max-w-[380px] sm:rounded-t-3xl sm:m-4 rounded-t-3xl p-5 shadow-2xl text-sm max-h-[92dvh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-1">
+        <div id="msg-title" class="font-bold text-xl text-slate-800">Message</div>
+        <button type="button" onclick="closeMessageForm()" class="text-3xl leading-none text-slate-400">×</button>
+      </div>
+      <div id="msg-body"></div>
+    </div>
+  </div>
+
   <!-- Login (email-first multi-method) -->
   <div id="login-modal" onclick="if (event.target.id === 'login-modal') hideLoginModal()"
        class="hidden fixed inset-0 bg-black/70 z-[120] flex items-end sm:items-center justify-center">
@@ -539,7 +554,7 @@
   -->
   <script>
   (function () {
-    var FALLBACK = '2026-12-09-roles1';
+    var FALLBACK = '2026-12-18-message1';
     // This page's own version: app.js reloads the page once if it does not match (evo-update.js).
     window.__EVO_PAGE_VERSION = FALLBACK;
     function appBase() {
