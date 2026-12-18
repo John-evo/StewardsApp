@@ -107,7 +107,7 @@ ORDER BY i.IncidentTime DESC, i.AutoID DESC", new { eventNo, riderAutoID, since 
             r.IncidentSubType, checkOnly ? "" : EvoRiderMedical.SeverityLabel(r.IncidentSubType), checkOnly,
             r.IncidentType == EvoRiderMedical.TypeRiderAndHorseFall,
             (r.Comment ?? "").Trim(), SourceLabel(r.Source, r.EntryID), (r.ReportedByName ?? "").Trim(),
-            status, status > 0 ? EvoRiderMedical.StatusLabel(status) : "", NzTime(r.MedicCheckedAtUtc, "HH:mm"), (r.CheckedByName ?? "").Trim(),
+            status, status > 0 ? EvoRiderMedical.CheckLabel(status, r.StandDownUntilUtc.HasValue ? EventWindow.UtcToNz(r.StandDownUntilUtc.Value) : null) : "", NzTime(r.MedicCheckedAtUtc, "HH:mm"), (r.CheckedByName ?? "").Trim(),
             NzTime(r.StandDownUntilUtc, "yyyy-MM-dd HH:mm"), r.ESNZNotified, withComment ? (r.MedicComment ?? "") : null);
     }
 
@@ -148,6 +148,8 @@ ORDER BY i.IncidentTime DESC, i.AutoID DESC", new { eventNo, riderAutoID, since 
         public int StatusID { get; set; }
         public string? MedicComment { get; set; }
         public string? ClientCheckId { get; set; }
+        /// <summary>Recheck only: "HH:mm" NZ today (empty = 2 hours from now).</summary>
+        public string? RecheckAtNz { get; set; }
     }
 
     public sealed class EntryPick { public int EntryID { get; set; } public int HorseAutoID { get; set; } public int? BackNo { get; set; } }
