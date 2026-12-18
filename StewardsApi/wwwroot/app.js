@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-09-roles1';
+const APP_VERSION = '2026-12-18-message1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -805,21 +805,109 @@ function telHref(phone) {
   return digits.length >= 3 ? 'tel:' + digits : '';
 }
 
-function phoneRow(label, phone, hidden) {
+/**
+ * A phone line (John, 18 Dec 2026): the number itself is never shown, only Call (the phone's dialler) and, on rider Details,
+ * Message (EvoEvents app notification if they have it, else a text; POST /api/stewards/message). msg = { to, holder } or null.
+ * showNumber: the Medic rider sheet still shows the number (John's change was for steward Details).
+ * Test event: numbers are blanked by the server, so Call is greyed; Message still works (it goes to the signed-in steward).
+ */
+function phoneRow(label, phone, hidden, msg, showNumber) {
   const p = String(phone || '').trim();
   const href = telHref(p);
+  const call = p && href
+    ? '<a class="call-btn" href="' + escapeHtml(href) + '" aria-label="Call ' + escapeHtml(label) + '">Call</a>'
+    : (hidden ? '<span class="call-btn call-off" aria-disabled="true" title="Numbers are hidden on the test event">Call</span>' : '');
+  const canMsg = msg && (p || hidden || msg.to !== 'afterhours');
+  const message = canMsg
+    ? '<button type="button" class="msg-btn" data-msg-to="' + escapeHtml(msg.to) + '" data-msg-holder="' + (Number(msg.holder) || 0) + '"'
+      + ' data-msg-name="' + escapeHtml(String(msg.name || '')) + '" onclick="openMessageForm(this)">Message</button>'
+    : '';
+  const none = p && showNumber ? escapeHtml(p) : !p && !hidden ? '<span class="det-none">No number recorded</span>' : (hidden && !p ? '<span class="det-none">Hidden on the test event</span>' : '');
   return '<div class="det-row"><div class="det-label">' + escapeHtml(label) + '</div>'
-    + '<div class="det-val">' + (p ? escapeHtml(p) : '<span class="det-none">' + (hidden ? 'Hidden on the test event' : 'Not recorded') + '</span>') + '</div>'
-    + (p && href ? '<a class="call-btn" href="' + escapeHtml(href) + '">Call</a>' : '')
+    + '<div class="det-val">' + none + '</div>'
+    + '<div class="det-btns">' + message + call + '</div>'
     + '</div>';
 }
 
-function contactBlock(c, hidden) {
+function contactBlock(c, hidden, msg, showNumber) {
   const name = String(detField(c, 'Name') || '').trim();
   return '<div class="det-row"><div class="det-label">Name</div><div class="det-val">'
     + (name ? escapeHtml(name) : '<span class="det-none">Not recorded</span>') + '</div></div>'
-    + phoneRow('Cell', detField(c, 'Phone'), hidden);
+    + phoneRow('Cell', detField(c, 'Phone'), hidden, msg ? Object.assign({ name }, msg) : null, showNumber);
 }
+
+// ----- Message button (John, 18 Dec 2026) -----
+// The server picks the channel: a notification in the EvoEvents app if the person has it with notifications on, otherwise a
+// text. Saved in tblTextSent. Needs signal (nothing is queued: a message sent hours later would mislead).
+const msgForm = { to: '', holder: 0, name: '', text: '', sending: false, result: null, error: '' };
+const MSG_MAX = 300;
+
+window.openMessageForm = function (btn) {
+  const ds = (btn && btn.dataset) || {};
+  Object.assign(msgForm, { to: ds.msgTo || 'rider', holder: Number(ds.msgHolder) || 0, name: ds.msgName || '', text: '', sending: false, result: null, error: '' });
+  const who = msgForm.name || (msgForm.to === 'afterhours' ? 'after-hours contact' : msgForm.to === 'holder' ? 'account holder' : 'rider');
+  const t = document.getElementById('msg-title');
+  if (t) t.textContent = 'Message ' + who;
+  renderMessageForm();
+  const m = document.getElementById('msg-modal');
+  if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+  setTimeout(() => { const ta = document.getElementById('msg-text'); if (ta) try { ta.focus(); } catch (_) {} }, 50);
+};
+
+window.closeMessageForm = function () {
+  const m = document.getElementById('msg-modal');
+  if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+};
+
+function renderMessageForm() {
+  const body = document.getElementById('msg-body');
+  if (!body) return;
+  if (msgForm.result) {
+    const r = msgForm.result;
+    body.innerHTML = '<div id="msg-result" class="rounded-xl p-4 my-3 ' + (r.success ? 'bg-[#EEF5EF] text-[#146C4E]' : 'bg-[#FDECEC] text-[#B42318]') + ' font-semibold text-[15px]">'
+      + (r.success ? '✓ ' : '') + escapeHtml(r.message || (r.success ? 'Sent.' : 'Not sent.')) + '</div>'
+      + '<button type="button" class="call-btn w-full" style="display:block;text-align:center" onclick="closeMessageForm()">OK</button>';
+    return;
+  }
+  const left = MSG_MAX - msgForm.text.length;
+  body.innerHTML = '<div class="text-[12px] text-[#6B6A65] mb-2">Goes as a notification if they have the EvoEvents app with notifications on, otherwise as a text. Saved with the event\'s texts.</div>'
+    + '<textarea id="msg-text" rows="4" maxlength="' + MSG_MAX + '" class="w-full border rounded-xl p-3 text-[15px]" placeholder="Type the message"'
+    + (msgForm.sending ? ' disabled' : '') + ' oninput="msgTextInput(this)">' + escapeHtml(msgForm.text) + '</textarea>'
+    + '<div class="flex justify-between items-center mt-1 mb-3"><span id="msg-left" class="text-[11px] text-[#6B6A65]">' + left + ' left</span>'
+    + (msgForm.error ? '<span id="msg-error" class="text-[12px] text-[#B42318] font-semibold">' + escapeHtml(msgForm.error) + '</span>' : '') + '</div>'
+    + '<div class="flex gap-2"><button type="button" class="opt-btn flex-1" onclick="closeMessageForm()">Cancel</button>'
+    + '<button type="button" id="msg-send" class="call-btn flex-1" ' + (msgForm.sending ? 'disabled' : '') + ' onclick="sendMessageForm()">'
+    + (msgForm.sending ? 'Sending…' : 'Send') + '</button></div>';
+}
+
+window.msgTextInput = function (ta) {
+  msgForm.text = String(ta.value || '').slice(0, MSG_MAX);
+  const l = document.getElementById('msg-left');
+  if (l) l.textContent = (MSG_MAX - msgForm.text.length) + ' left';
+};
+
+window.sendMessageForm = async function () {
+  if (msgForm.sending) return;
+  const text = msgForm.text.trim();
+  if (!text) { msgForm.error = 'Type a message first.'; renderMessageForm(); return; }
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo) || !riderDetails.riderAutoID) return;
+  if (!isNetworkOnline()) { msgForm.error = 'No signal: the message was not sent. Try again once you have signal, or call.'; renderMessageForm(); return; }
+  msgForm.sending = true; msgForm.error = '';
+  renderMessageForm();
+  try {
+    const res = await apiFetch('/api/stewards/message', { method: 'POST', body: JSON.stringify({
+      EventNo: eventNo, RiderAutoID: riderDetails.riderAutoID, To: msgForm.to, HolderAutoID: msgForm.holder, Text: text }) });
+    msgForm.result = { success: !!(res && res.success), message: res && res.message, via: res && res.via };
+  } catch (e) {
+    const status = Number(e && e.status) || 0;
+    if (status > 0) msgForm.result = { success: false, message: (e.data && e.data.message) || ('Not sent (server error ' + status + ').') };
+    else msgForm.error = 'Could not reach the server (no signal?). The message was not sent.';
+  } finally {
+    msgForm.sending = false;
+    renderMessageForm();
+  }
+};
 
 function renderRiderDetails() {
   const statusEl = document.getElementById('rider-details-status');
@@ -845,16 +933,16 @@ function renderRiderDetails() {
   const hidden = !!detField(d, 'PhonesHidden');
   const html = [];
   html.push('<div class="card p-4" id="rider-phones"><div class="det-h">Rider phone</div>'
-    + phoneRow('Mobile', detField(d, 'PhoneMobile'), hidden)
+    + phoneRow('Mobile', detField(d, 'PhoneMobile'), hidden, { to: 'rider', name: [detField(d, 'FirstName'), detField(d, 'LastName')].filter(Boolean).join(' ') })
     + (String(detField(d, 'PhoneHome') || '').trim() ? phoneRow('Home', detField(d, 'PhoneHome'), hidden) : '')
     + '</div>');
   const ah = detField(d, 'AfterHours');
   html.push('<div class="card p-4" id="rider-afterhours"><div class="det-h">After-hours contact</div>'
-    + (ah ? contactBlock(ah, hidden) : '<div class="det-none">None given for this event</div>') + '</div>');
+    + (ah ? contactBlock(ah, hidden, { to: 'afterhours' }) : '<div class="det-none">None given for this event</div>') + '</div>');
   if (detField(d, 'Under18')) {
     const holders = detField(d, 'AccountHolders') || [];
     html.push('<div class="card p-4" id="rider-accountholder"><div class="det-h">Account holder <span class="chip chip-u18 ml-1">Rider under 18</span></div>'
-      + (holders.length ? holders.map(h => contactBlock(h, hidden)).join('<div class="h-2"></div>')
+      + (holders.length ? holders.map(h => contactBlock(h, hidden, { to: 'holder', holder: entityId(detField(h, 'RiderAutoID')) })).join('<div class="h-2"></div>')
         : '<div class="det-none">No separate account holder (the rider entered themselves)</div>')
       + '</div>');
   }
@@ -1854,9 +1942,9 @@ function renderMedicRider() {
     const age = detField(d, 'Age');
     html.push('<div class="card p-4" id="mr-contacts"><div class="det-h">Contacts'
       + (detField(d, 'AgeKnown') && age != null ? ' <span class="text-[12px] font-semibold text-[#1E3A5F]">· age ' + escapeHtml(String(age)) + '</span>' : '') + '</div>'
-      + phoneRow('Rider mobile', detField(d, 'PhoneMobile'), hidden)
-      + (ah ? '<div class="f-label">After-hours contact</div>' + contactBlock(ah, hidden) : '')
-      + (detField(d, 'Under18') ? (detField(d, 'AccountHolders') || []).map(h => '<div class="f-label">Account holder (rider under 18)</div>' + contactBlock(h, hidden)).join('') : '')
+      + phoneRow('Rider mobile', detField(d, 'PhoneMobile'), hidden, null, true)
+      + (ah ? '<div class="f-label">After-hours contact</div>' + contactBlock(ah, hidden, null, true) : '')
+      + (detField(d, 'Under18') ? (detField(d, 'AccountHolders') || []).map(h => '<div class="f-label">Account holder (rider under 18)</div>' + contactBlock(h, hidden, null, true)).join('') : '')
       + '</div>');
   }
 
