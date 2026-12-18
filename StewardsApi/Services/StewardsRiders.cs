@@ -85,7 +85,7 @@ WHERE EventNo = @eventNo AND TRIM(IFNULL(YardNo, '')) <> ''", new { eventNo })).
     }
 
     /// <summary>Yard numbers in natural order (A2 before A10).</summary>
-    private sealed class NaturalOrder : IComparer<string>
+    public sealed class NaturalOrder : IComparer<string>
     {
         public static readonly NaturalOrder Instance = new();
         public int Compare(string? a, string? b)

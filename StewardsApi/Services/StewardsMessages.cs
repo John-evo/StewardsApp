@@ -32,6 +32,8 @@ public static class StewardsMessages
         /// <summary>For "holder": the account holder's RiderAutoID.</summary>
         public int HolderAutoID { get; set; }
         public string? Text { get; set; }
+        /// <summary>"yarding" when sent from the Yarding coordinator screen (the text then starts "Yarding"), else stewards.</summary>
+        public string? From { get; set; }
     }
 
     public sealed record Recipient(string Name, string Phone, int RiderAutoID);
@@ -73,15 +75,16 @@ public static class StewardsMessages
     public static string CleanPhone(string? phone) => Regex.Replace(phone ?? "", @"[^\d+]", "");
 
     /// <summary>The text as the person reads it: who it is from and which event.</summary>
-    public static string TextBody(string message, string eventDesc)
-        => "Stewards" + (string.IsNullOrWhiteSpace(eventDesc) ? "" : " (" + eventDesc.Trim() + ")") + ": " + message.Trim();
+    public static string TextBody(string message, string eventDesc, string from = "Stewards")
+        => from + (string.IsNullOrWhiteSpace(eventDesc) ? "" : " (" + eventDesc.Trim() + ")") + ": " + message.Trim();
 
-    public static async Task<Result> SendAsync(IChannels ch, Recipient r, int eventNo, string eventDesc, string text, string stewardName, bool testEvent)
+    public static async Task<Result> SendAsync(IChannels ch, Recipient r, int eventNo, string eventDesc, string text, string stewardName, bool testEvent,
+        bool fromYarding = false)
     {
         text = (text ?? "").Trim();
         string who = string.IsNullOrWhiteSpace(r.Name) ? "them" : r.Name.Trim();
         string user = stewardName.Length > 30 ? stewardName[..30] : stewardName;
-        string body = TextBody(text, eventDesc);
+        string body = TextBody(text, eventDesc, fromYarding ? "Yarding" : "Stewards");
 
         // 1. The EvoEvents app, when they have it with notifications on.
         if (r.RiderAutoID != 0)
@@ -89,7 +92,7 @@ public static class StewardsMessages
             var subs = await ch.PushSubscriptionsAsync(r.RiderAutoID);
             if (subs.Count > 0)
             {
-                int got = await ch.PushAsync(subs, "Message from the stewards", body, new { eventNo, type = "stewards-message" });
+                int got = await ch.PushAsync(subs, fromYarding ? "Message from the yarding office" : "Message from the stewards", body, new { eventNo, type = "stewards-message" });
                 if (got > 0)
                 {
                     await ch.SaveSentAsync(eventNo, r.RiderAutoID, AppCellNo, body, user);

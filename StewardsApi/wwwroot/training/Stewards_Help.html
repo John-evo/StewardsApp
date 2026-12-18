@@ -75,6 +75,7 @@
       <button type="button" data-screen="home">Home</button>
       <button type="button" data-screen="stewards">Stewards</button>
       <button type="button" data-screen="medic">Medic</button>
+      <button type="button" data-screen="yarding">Yarding</button>
     </div>
     <div class="jump">
       <a class="j-normal" href="#" data-part="normal">Part 1 · Normal operation</a>
@@ -353,6 +354,52 @@
     </div>
     <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
   </section>
+
+  <section class="screen-help" data-screen="yarding" data-title="Yarding">
+    <div class="sec">
+      <div class="card" style="background:#fff;">
+        <div style="font-weight:800;font-size:15px;">Contents</div>
+        <ul class="toc">
+          <li class="grp normal">Part 1 · Normal operation</li>
+          <li><a href="#yarding-n1"><span class="num">1</span>Riders with yarded horses</a></li>
+          <li><a href="#yarding-n2"><span class="num">2</span>Rider details, Call and Message</a></li>
+          <li><a href="#yarding-n3"><span class="num">3</span>Yard list</a></li>
+          <li class="grp exc">Part 2 · Exceptions</li>
+          <li><a href="#yarding-xa"><span class="letter">A</span>A horse is missing</a></li>
+          <li><a href="#yarding-xb"><span class="letter">B</span>"No entry (scratched?)" on a yard</a></li>
+          <li><a href="#yarding-xc"><span class="letter">C</span>No signal</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="part normal" id="yarding-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>For the yarding coordinator: the riders and horses in the yards at this event.</p></div>
+    <div class="sec">
+      <h3 id="yarding-n1"><span class="num">1</span>Riders with yarded horses</h3>
+      <p>Riders lists only riders who have a horse in the yarding, alphabetical by surname. Search by Surname, Back No or Yard No, the same as the Stewards screen. Each rider shows their back numbers, yard numbers and yarded horses.</p>
+      <h3 id="yarding-n2"><span class="num">2</span>Rider details, Call and Message</h3>
+      <p>Tap Details to see the rider's contacts (rider, after-hours contact, and the account holder when the rider is under 18) and only their yarded horses with back and yard numbers. Call rings the number. Message sends a notification in the EvoEvents app if they have it, otherwise a text. It starts with "Yarding" and is saved with the event's texts.</p>
+      <h3 id="yarding-n3"><span class="num">3</span>Yard list</h3>
+      <p>Yard list shows every yard at the event in yard-number order, with the horse, its rider(s), back numbers and the yard location. The search works here too. Tap Details to open the rider.</p>
+    </div>
+    <div class="part exc" id="yarding-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
+    <div class="sec">
+      <div class="exc-card" id="yarding-xa">
+        <h3><span class="letter">A</span>A horse is missing</h3>
+        <div class="when"><strong>When:</strong> you know a horse is in the yards but it is not on the lists.</div>
+        <p>The lists come from the event's yard bookings. Ask the office to add the horse's yard in Access, then tap Refresh.</p>
+      </div>
+      <div class="exc-card" id="yarding-xb">
+        <h3><span class="letter">B</span>"No entry (scratched?)" on a yard</h3>
+        <div class="when"><strong>When:</strong> a yard shows this red label.</div>
+        <p>The horse has a yard booked but no entry that is still in (it may have been scratched). Check with the office whether the yard is still needed.</p>
+      </div>
+      <div class="exc-card" id="yarding-xc">
+        <h3><span class="letter">C</span>No signal</h3>
+        <div class="when"><strong>When:</strong> the screen says it is showing the yarding saved on this phone.</div>
+        <p>The lists still work from the last copy. Contacts, Call numbers and Message need signal.</p>
+      </div>
+    </div>
+    <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
+  </section>
 </div>
 <script>
 (function () {
@@ -365,7 +412,8 @@
   var SCREEN_KEYS = {
     home: 'home', 'screen-home': 'home',
     stewards: 'stewards', 'screen-stewards': 'stewards',
-    medic: 'medic', 'screen-medic': 'medic', medicrider: 'medic'
+    medic: 'medic', 'screen-medic': 'medic', medicrider: 'medic',
+    yarding: 'yarding', 'screen-yarding': 'yarding'
   };
   var current = '';
 

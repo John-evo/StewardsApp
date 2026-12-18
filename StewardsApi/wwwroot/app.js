@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-18-recheck1';
+const APP_VERSION = '2026-12-18-yarding1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -406,6 +406,7 @@ function restoreScreenAfterHelp() {
     history.replaceState(null, '', u.pathname + (u.search || '') + (u.hash || ''));
     if (sc === 'stewards' && hasEntityId(state.session && state.session.eventNo)) setTimeout(() => window.openStewards(), 200);
     if (sc === 'medic' && hasEntityId(state.session && state.session.eventNo) && mayUseMedic()) setTimeout(() => window.openMedic(), 200);
+    if (sc === 'yarding' && hasEntityId(state.session && state.session.eventNo) && mayUseYarding()) setTimeout(() => window.openYarding(), 200);
   } catch (_) {}
 }
 
@@ -436,7 +437,7 @@ function renderHome() {
   if (!hasRiderId(getSessionRiderAutoID())) {
     if (signedOut) signedOut.classList.remove('hidden');
     if (signedIn) signedIn.classList.add('hidden');
-    ['screen-stewards', 'screen-class', 'screen-rider', 'screen-medic', 'screen-medicrider'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+    ['screen-stewards', 'screen-class', 'screen-rider', 'screen-medic', 'screen-medicrider', 'screen-yarding'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
     if (headerEvent) headerEvent.textContent = 'Not signed in';
     try { updatePwaInstallUi(); } catch (_) {}
     updateNoEventPoll();
@@ -470,13 +471,15 @@ function renderHome() {
   if (recheck) recheck.classList.toggle('hidden', hasEntityId(ev));
   updateNoEventPoll();
 
-  // Role buttons: Stewards for now. Medics and Yarding join here later (each its own tblAppScreens screen).
+  // Role buttons: Stewards, Medic, Yarding (each its own tblAppScreens screen).
   const roles = document.getElementById('home-role-buttons');
   if (roles) roles.classList.toggle('hidden', !hasEntityId(ev));
   const stBtn = document.getElementById('home-stewards-btn');
   if (stBtn) stBtn.classList.toggle('hidden', !mayUseStewards());
   const medBtn = document.getElementById('home-medic-btn');
   if (medBtn) medBtn.classList.toggle('hidden', !mayUseMedic());
+  const yardBtn = document.getElementById('home-yarding-btn');
+  if (yardBtn) yardBtn.classList.toggle('hidden', !mayUseYarding());
   renderOutboxNotes();
   try { updatePwaInstallUi(); } catch (_) {}
 }
@@ -494,6 +497,8 @@ function showScreen(name) {
   const mr = document.getElementById('screen-medicrider');
   if (md) md.classList.toggle('hidden', name !== 'medic');
   if (mr) mr.classList.toggle('hidden', name !== 'medicrider');
+  const yd = document.getElementById('screen-yarding');
+  if (yd) yd.classList.toggle('hidden', name !== 'yarding');
   try { window.scrollTo(0, 0); } catch (_) {}
 }
 
@@ -737,15 +742,20 @@ window.closeStewards = function () {
  * animal with its back and yard numbers. GET /api/stewards/rider (stewards only). Contact details are personal, so they are
  * never saved on the phone: with no signal the screen says so and shows only what the lists already hold.
  */
-const riderDetails = { riderAutoID: 0, loading: false, data: null, error: '' };
+const riderDetails = { riderAutoID: 0, loading: false, data: null, error: '', from: 'stewards' };
 
 window.openRiderDetails = function (riderAutoID, from, fallback) {
   const id = entityId(riderAutoID);
-  const r = stewards.riders.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id) || fallback;
+  const isYard = from === 'yarding';
+  const pool = isYard ? yarding.riders : stewards.riders;
+  const r = pool.find(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id) || fallback;
   if (!r) return;
-  stewards.detailsFrom = from === 'class' ? 'class' : 'stewards';
+  stewards.detailsFrom = isYard ? 'yarding' : from === 'class' ? 'class' : 'stewards';
+  riderDetails.from = isYard ? 'yarding' : 'stewards';
   const backLabel = document.getElementById('rider-back-label');
-  if (backLabel) backLabel.textContent = stewards.detailsFrom === 'class' ? 'Class' : 'Riders';
+  if (backLabel) backLabel.textContent = isYard ? 'Yarding' : stewards.detailsFrom === 'class' ? 'Class' : 'Riders';
+  // Yarding: no falls, medic pills or steward notes (stewards only).
+  ['rider-add-fall', 'rider-notes', 'rider-med'].forEach(eid => { const el = document.getElementById(eid); if (el) el.classList.toggle('hidden', isYard); });
   stewards.selectedRiderAutoID = id;
   const nameEl = document.getElementById('rider-name');
   if (nameEl) nameEl.textContent = [riderFirstName(r), riderSurname(r)].filter(Boolean).join(' ') || riderDisplayName(r);
@@ -759,8 +769,14 @@ window.openRiderDetails = function (riderAutoID, from, fallback) {
   riderDetails.data = null;
   riderDetails.error = '';
   renderRiderDetails();
-  renderRiderMed();
-  openRiderNotesFor(id);
+  if (isYard) {
+    riderNotes.riderAutoID = 0;
+    const md = document.getElementById('rider-med');
+    if (md) md.innerHTML = '';
+  } else {
+    renderRiderMed();
+    openRiderNotesFor(id);
+  }
   showScreen('rider');
   try {
     if (!window._fromPopState) history.pushState({ screen: 'rider', ts: Date.now() }, '', screenHistoryUrl('rider'));
@@ -774,7 +790,8 @@ async function loadRiderDetails(id) {
   riderDetails.loading = true;
   renderRiderDetails();
   try {
-    const res = await apiFetch('/api/stewards/rider?eventNo=' + encodeURIComponent(eventNo) + '&riderAutoID=' + encodeURIComponent(id));
+    const base = riderDetails.from === 'yarding' ? '/api/yarding/rider' : '/api/stewards/rider';
+    const res = await apiFetch(base + '?eventNo=' + encodeURIComponent(eventNo) + '&riderAutoID=' + encodeURIComponent(id));
     if (riderDetails.riderAutoID !== id) return;   // another rider opened meanwhile
     riderDetails.data = (res && res.rider) || null;
   } catch (e) {
@@ -782,7 +799,9 @@ async function loadRiderDetails(id) {
     console.warn('[Stewards] rider details failed', e);
     const status = Number(e && e.status) || 0;
     if (status === 403 || status === 404) {
-      riderDetails.error = (e.data && e.data.message) || (status === 403 ? 'You are not a steward on this event.' : 'This rider is not entered at this event.');
+      riderDetails.error = (e.data && e.data.message) || (status === 403
+        ? (riderDetails.from === 'yarding' ? 'You are not the yarding coordinator on this event.' : 'You are not a steward on this event.')
+        : 'This rider is not entered at this event.');
     } else if (status > 0) {
       // The server answered with an error: say so, rather than blaming the signal.
       riderDetails.error = 'Could not load the details' + (status ? ' (server error ' + status + ')' : '')
@@ -897,7 +916,8 @@ window.sendMessageForm = async function () {
   renderMessageForm();
   try {
     const res = await apiFetch('/api/stewards/message', { method: 'POST', body: JSON.stringify({
-      EventNo: eventNo, RiderAutoID: riderDetails.riderAutoID, To: msgForm.to, HolderAutoID: msgForm.holder, Text: text }) });
+      EventNo: eventNo, RiderAutoID: riderDetails.riderAutoID, To: msgForm.to, HolderAutoID: msgForm.holder, Text: text,
+      From: riderDetails.from === 'yarding' ? 'yarding' : 'stewards' }) });
     msgForm.result = { success: !!(res && res.success), message: res && res.message, via: res && res.via };
   } catch (e) {
     const status = Number(e && e.status) || 0;
@@ -948,7 +968,8 @@ function renderRiderDetails() {
   }
   const animals = detField(d, 'Animals') || [];
   const riderYards = (detField(d, 'RiderYardNos') || []).map(String);
-  html.push('<div class="card p-4" id="rider-animals"><div class="det-h">Animals</div>'
+  const isYard = riderDetails.from === 'yarding';
+  html.push('<div class="card p-4" id="rider-animals"><div class="det-h">' + (isYard ? 'Yarded horses' : 'Animals') + '</div>'
     + (animals.length ? animals.map(a => {
       const backs = (detField(a, 'BackNos') || []).map(Number).filter(Boolean);
       const yards = (detField(a, 'YardNos') || []).map(String);
@@ -958,7 +979,7 @@ function renderRiderDetails() {
         + backs.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
         + (yards.length ? yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('') : '<span class="det-none">No yard</span>')
         + '</div></div></div>';
-    }).join('') : '<div class="det-none">No animals: this rider is only in classes without horses.</div>')
+    }).join('') : '<div class="det-none">' + (isYard ? 'No horse in the yarding.' : 'No animals: this rider is only in classes without horses.') + '</div>')
     + (riderYards.length ? '<div class="det-row"><div class="det-label">Rider yard</div><div class="det-val">'
       + riderYards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join(' ') + '</div></div>' : '')
     + '</div>');
@@ -968,6 +989,11 @@ function renderRiderDetails() {
 
 window.closeRiderDetails = function () {
   stopVoiceIfRunning();
+  if (stewards.detailsFrom === 'yarding') {
+    showScreen('yarding');
+    renderYarding();
+    return;
+  }
   if (stewards.detailsFrom === 'class' && ttState.selectedId) {
     stewards.detailsFrom = 'stewards';
     showScreen('class');
@@ -976,6 +1002,232 @@ window.closeRiderDetails = function () {
   }
   showScreen('stewards');
   renderRiderList();
+};
+
+
+// --------------- Yarding coordinator (John, 18 Dec 2026) ---------------
+// GET /api/yarding?eventNo= : riders with a horse in the yarding (the Stewards list cut down to yarded horses) and every yard
+// at the event (tblYards) in yard-number order. Search by surname / back no / yard no as on the Stewards screen; it filters
+// both views. Details shows only the yarded horses, with Call + Message. Kept on the phone per event like the rider list.
+
+const YARDING_CACHE_KEY = 'stewards_yarding_v1_';
+const yarding = { eventNo: 0, riders: [], yards: [], loadedAt: '', loading: false, error: '', mode: 'surname', query: '', view: 'riders', fromCache: false };
+
+function yardingCacheKey(eventNo) { return YARDING_CACHE_KEY + eventNo; }
+
+function loadCachedYarding(eventNo) {
+  try {
+    const raw = localStorage.getItem(yardingCacheKey(eventNo));
+    const p = raw ? JSON.parse(raw) : null;
+    if (p && Array.isArray(p.riders)) return p;
+  } catch (_) {}
+  return null;
+}
+
+function saveCachedYarding(eventNo, riders, yards, loadedAt) {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(YARDING_CACHE_KEY) === 0 && k !== yardingCacheKey(eventNo)) localStorage.removeItem(k);
+    }
+    localStorage.setItem(yardingCacheKey(eventNo), JSON.stringify({ riders, yards, loadedAt }));
+  } catch (e) { console.warn('[Yarding] list not cached', e); }
+}
+
+const yField = (o, name) => o ? (o[name] ?? o[name.charAt(0).toLowerCase() + name.slice(1)]) : undefined;
+function yardNo(y) { return String(yField(y, 'YardNo') || '').trim(); }
+function yardRiders(y) { return yField(y, 'Riders') || []; }
+function yardBackNos(y) { return (yField(y, 'BackNos') || []).map(Number).filter(n => n !== 0); }
+
+/** Yards after the search: Yard No = yard numbers starting with what is typed; Back No = that number; Surname = a rider's surname. */
+function filterYards(yards, mode, query) {
+  const q = String(query || '').trim();
+  const list = (yards || []).slice();
+  if (!q) return list;
+  if (mode === 'backno') {
+    const n = parseInt(q.replace(/\D/g, ''), 10);
+    if (!Number.isFinite(n)) return [];
+    return list.filter(y => yardBackNos(y).includes(n));
+  }
+  if (mode === 'yard') {
+    const v = normYard(q);
+    return list.filter(y => normYard(yardNo(y)).startsWith(v));
+  }
+  const norm = (x) => String(x || '').toLowerCase().replace(/[\s'’\-]/g, '');
+  const sq = norm(q);
+  return list.filter(y => yardRiders(y).some(r => norm(riderSurname(r)).startsWith(sq)));
+}
+
+window.setYardingSearchMode = function (mode) {
+  if (!SEARCH_MODES[mode]) mode = 'surname';
+  yarding.mode = mode;
+  yarding.query = '';
+  const input = document.getElementById('yarding-search');
+  if (input) {
+    input.value = '';
+    input.placeholder = SEARCH_MODES[mode].placeholder;
+    input.setAttribute('inputmode', SEARCH_MODES[mode].inputmode);
+  }
+  document.querySelectorAll('[data-yarding-mode]').forEach(b => {
+    const on = b.getAttribute('data-yarding-mode') === mode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  renderYarding();
+  try { if (input && !window._yardingNoFocus) input.focus(); } catch (_) {}
+};
+
+window.onYardingSearchInput = function () {
+  const input = document.getElementById('yarding-search');
+  yarding.query = input ? input.value : '';
+  renderYarding();
+};
+
+window.clearYardingSearch = function () {
+  const input = document.getElementById('yarding-search');
+  if (input) input.value = '';
+  yarding.query = '';
+  renderYarding();
+};
+
+window.setYardingView = function (view) {
+  yarding.view = view === 'yards' ? 'yards' : 'riders';
+  document.querySelectorAll('[data-yarding-view]').forEach(b => {
+    const on = b.getAttribute('data-yarding-view') === yarding.view;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  renderYarding();
+};
+
+function yardingRiderRow(r) {
+  const id = entityId(r.RiderAutoID ?? r.riderAutoID);
+  const horses = [];
+  riderEntries(r).forEach(e => {
+    const h = String(e.HorseName ?? e.horseName ?? '').trim();
+    if (h && !horses.includes(h)) horses.push(h);
+  });
+  return '<div class="card rider-row p-3 flex items-center gap-3" data-rider="' + id + '">'
+    + '<div class="flex-1 min-w-0">'
+    + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(riderDisplayName(r)) + '</div>'
+    + '<div class="flex flex-wrap gap-1 mt-1">'
+    + riderBackNos(r).map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
+    + riderYardNos(r).map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
+    + '</div>'
+    + (horses.length ? '<div class="text-[12px] text-[#6B6A65] mt-1 truncate">' + escapeHtml(horses.join(' · ')) + '</div>' : '')
+    + '</div>'
+    + '<button type="button" class="details-btn" onclick="openRiderDetails(' + id + ', \'yarding\')">Details</button>'
+    + '</div>';
+}
+
+function yardRow(y) {
+  const riders = yardRiders(y);
+  const horse = String(yField(y, 'HorseName') || '').trim();
+  const loc = String(yField(y, 'Location') || '').trim();
+  const entered = !!yField(y, 'Entered');
+  const inList = riders.map(r => entityId(r.RiderAutoID ?? r.riderAutoID))
+    .filter(id => yarding.riders.some(x => entityId(x.RiderAutoID ?? x.riderAutoID) === id));
+  const names = riders.map(r => [riderFirstName(r), riderSurname(r)].filter(Boolean).join(' ')).filter(Boolean);
+  return '<div class="card yard-row p-3 flex items-center gap-3" data-yard="' + escapeHtml(yardNo(y)) + '">'
+    + '<div class="yard-no">' + escapeHtml(yardNo(y)) + '</div>'
+    + '<div class="flex-1 min-w-0">'
+    + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + (horse ? escapeHtml(horse) : '<span class="text-[#6B6A65]">No horse recorded</span>') + '</div>'
+    + '<div class="text-[12px] text-[#4A4943] truncate">' + (names.length ? escapeHtml(names.join(' · ')) : '<span class="text-[#6B6A65]">No rider</span>') + '</div>'
+    + '<div class="flex flex-wrap gap-1 mt-1">'
+    + yardBackNos(y).map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
+    + (loc ? '<span class="chip">' + escapeHtml(loc) + '</span>' : '')
+    + (!entered && yField(y, 'HorseAutoID') ? '<span class="chip" style="background:#FDECEC;color:#B42318">No entry (scratched?)</span>' : '')
+    + '</div></div>'
+    + (inList.length ? '<button type="button" class="details-btn" onclick="openRiderDetails(' + inList[0] + ', \'yarding\')">Details</button>' : '')
+    + '</div>';
+}
+
+function renderYarding() {
+  const listEl = document.getElementById('yarding-list');
+  const countEl = document.getElementById('yarding-count');
+  const statusEl = document.getElementById('yarding-status');
+  if (!listEl) return;
+  const yardView = yarding.view === 'yards';
+  if (statusEl) {
+    let msg = '';
+    if (yarding.loading && !yarding.riders.length && !yarding.yards.length) msg = 'Loading the yarding…';
+    else if (yarding.error) msg = yarding.error;
+    statusEl.textContent = msg;
+    statusEl.classList.toggle('hidden', !msg);
+  }
+  const all = yardView ? yarding.yards : yarding.riders;
+  const shown = yardView ? filterYards(yarding.yards, yarding.mode, yarding.query) : filterRiders(yarding.riders, yarding.mode, yarding.query);
+  if (countEl) {
+    const when = formatLoadedAt(yarding.loadedAt);
+    const noun = yardView ? ' yard' + (all.length === 1 ? '' : 's') : ' rider' + (all.length === 1 ? '' : 's') + ' with yarded horses';
+    countEl.textContent = (yarding.query.trim() ? shown.length + ' of ' + all.length : all.length) + noun
+      + (when ? ' · updated ' + when + (yarding.fromCache ? ' (saved on phone)' : '') : '');
+  }
+  if (!shown.length) {
+    listEl.innerHTML = yarding.loading || !yarding.loadedAt ? '' :
+      '<div class="card p-4 text-sm text-[#6B6A65]">' + (yarding.query.trim()
+        ? 'Nothing matches ' + escapeHtml(SEARCH_MODES[yarding.mode].label) + ' "' + escapeHtml(yarding.query.trim()) + '".'
+        : 'No horses are in the yarding for this event yet.') + '</div>';
+    return;
+  }
+  listEl.innerHTML = shown.map(yardView ? yardRow : yardingRiderRow).join('');
+}
+
+async function loadYarding() {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  if (yarding.eventNo !== eventNo) {
+    Object.assign(yarding, { eventNo, riders: [], yards: [], loadedAt: '', fromCache: false });
+    const cached = loadCachedYarding(eventNo);
+    if (cached) Object.assign(yarding, { riders: cached.riders, yards: cached.yards || [], loadedAt: cached.loadedAt || '', fromCache: true });
+  }
+  if (yarding.loading) return;
+  yarding.loading = true;
+  yarding.error = '';
+  renderYarding();
+  try {
+    const res = await apiFetch('/api/yarding?eventNo=' + encodeURIComponent(eventNo));
+    if (entityId(state.session && state.session.eventNo) !== eventNo) return;
+    yarding.riders = Array.isArray(res && res.riders) ? res.riders : [];
+    yarding.yards = Array.isArray(res && res.yards) ? res.yards : [];
+    yarding.loadedAt = (res && res.loadedAt) || new Date().toISOString();
+    yarding.fromCache = false;
+    saveCachedYarding(eventNo, yarding.riders, yarding.yards, yarding.loadedAt);
+  } catch (e) {
+    console.warn('[Yarding] load failed', e);
+    if (e && e.status === 403) {
+      yarding.error = (e.data && e.data.message) || 'You are not the yarding coordinator on this event.';
+      yarding.riders = []; yarding.yards = [];
+    } else {
+      yarding.error = yarding.riders.length || yarding.yards.length
+        ? 'No signal: showing the yarding saved on this phone.'
+        : 'Could not load the yarding: ' + ((e && e.message) || e) + '. Tap Refresh to try again.';
+    }
+  } finally {
+    yarding.loading = false;
+    renderYarding();
+  }
+}
+window.refreshYarding = function () { return loadYarding(); };
+
+/** Home -> Yarding. */
+window.openYarding = function () {
+  if (!hasEntityId(state.session && state.session.eventNo)) return;
+  const label = document.getElementById('yarding-event-label');
+  if (label) label.textContent = state.session.eventDesc || ('Event #' + state.session.eventNo);
+  showScreen('yarding');
+  window._yardingNoFocus = true;
+  try { window.setYardingSearchMode(yarding.mode || 'surname'); } finally { window._yardingNoFocus = false; }
+  window.setYardingView(yarding.view || 'riders');
+  try {
+    if (!window._fromPopState) history.pushState({ screen: 'yarding', ts: Date.now() }, '', screenHistoryUrl('yarding'));
+  } catch (_) {}
+  loadYarding();
+};
+
+window.closeYarding = function () {
+  showScreen('home');
+  renderHome();
 };
 
 // --------------- Stewards: Timetables ---------------
@@ -1419,6 +1671,8 @@ function mayUseStewards() {
 }
 /** Medic button: with the medic screen. The test event shows every role's button, as the other Evo apps do (John, 9 Dec). */
 function mayUseMedic() { return hasScreen('medic') || !!state.isTestEvent; }
+/** Yarding button (John, 18 Dec 2026): with the yarding screen; the test event shows every role's button. */
+function mayUseYarding() { return hasScreen('yarding') || !!state.isTestEvent; }
 
 function newClientId(prefix) {
   try { if (window.crypto && crypto.randomUUID) return prefix + '-' + crypto.randomUUID(); } catch (_) {}
@@ -3736,6 +3990,8 @@ function getStewardsScreen() {
   if (cl && !cl.classList.contains('hidden')) return 'class';
   const st = document.getElementById('screen-stewards');
   if (st && !st.classList.contains('hidden')) return 'stewards';
+  const yd = document.getElementById('screen-yarding');
+  if (yd && !yd.classList.contains('hidden')) return 'yarding';
   return 'home';
 }
 
@@ -3756,6 +4012,7 @@ function screenHistoryUrl(screen) {
   if (screen === 'class') return location.pathname + '#class';
   if (screen === 'medic') return location.pathname + '#medic';
   if (screen === 'medicrider') return location.pathname + '#medicrider';
+  if (screen === 'yarding') return location.pathname + '#yarding';
   return location.pathname;
 }
 
@@ -3908,6 +4165,7 @@ function navigateAppBack() {
     else if (sc === 'rider') window.closeRiderDetails();
     else if (sc === 'class') window.closeTimetable();
     else if (sc === 'stewards') window.closeStewards();
+    else if (sc === 'yarding') window.closeYarding();
   } catch (e) {
     console.warn('[Stewards] navigateAppBack', e);
   }

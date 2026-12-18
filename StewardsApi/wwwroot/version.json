@@ -1,6 +1,6 @@
 {
-  "build": "2026-12-18-recheck1",
-  "version": "2026-12-18-recheck1",
+  "build": "2026-12-18-yarding1",
+  "version": "2026-12-18-yarding1",
   "app": "EvoStewards",
-  "notes": "Rider Details: phone numbers are no longer shown; Call rings the number and a new Message button sends a notification in the EvoEvents app if they have it, otherwise a text (saved with the event's texts). Earlier: 2026-12-09-roles1 roles, details2 fix, details1 rider Details, tt1 Timetables, riders1 rider list, 2026-11-30-std1 first version."
+  "notes": "New Yarding coordinator button: riders with horses in the yarding (search by surname, back no, yard no), rider Details with only the yarded horses plus Call and Message, and a Yard list by yard number. Earlier: recheck1 medic recheck, message1 Rider Details: phone numbers are no longer shown; Call rings the number and a new Message button sends a notification in the EvoEvents app if they have it, otherwise a text (saved with the event's texts). Earlier: 2026-12-09-roles1 roles, details2 fix, details1 rider Details, tt1 Timetables, riders1 rider list, 2026-11-30-std1 first version."
 }
