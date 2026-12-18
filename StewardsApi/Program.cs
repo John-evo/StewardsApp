@@ -393,8 +393,14 @@ try
     {
         await using var conn = new MySqlConnection(connectionString);
         await conn.OpenAsync();
-        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenStewards))
+        // Stewards, or the yarding coordinator (John, 18 Dec 2026). Someone with only the yarding screen always sends as Yarding.
+        bool wantsYarding = string.Equals((req.From ?? "").Trim(), "yarding", StringComparison.OrdinalIgnoreCase);
+        bool steward = await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenStewards);
+        bool yarding = (wantsYarding || !steward)
+            && await StewardsAccess.MayUseScreenAsync(conn, http.User, req.EventNo, StewardsAppCatalog.ScreenYarding);
+        if (!steward && !yarding)
             return Results.Json(new { success = false, message = "You are not a steward on this event." }, statusCode: 403);
+        bool fromYarding = yarding && (wantsYarding || !steward);
         var text = (req.Text ?? "").Trim();
         if (text.Length == 0) return Results.BadRequest(new { success = false, message = "Type a message first." });
         if (text.Length > StewardsMessages.MaxLength)
@@ -406,6 +412,8 @@ try
         var details = await StewardsRiderDetails.LoadAsync(conn, req.EventNo, req.RiderAutoID, false, EventWindow.Today);
         if (details == null)
             return Results.Json(new { success = false, message = "This rider is not entered at this event." }, statusCode: 404);
+        if (fromYarding && !steward && StewardsYarding.OnlyYarded(details).Animals.Length == 0)
+            return Results.Json(new { success = false, message = "This rider has no horse in the yarding." }, statusCode: 404);
         var recipient = StewardsMessages.PickRecipient(details, req.To, req.HolderAutoID);
         if (recipient == null)
             return Results.BadRequest(new { success = false, message = "That contact is not on this rider's details." });
@@ -416,9 +424,47 @@ try
         if (isTestEvent) recipient = new StewardsMessages.Recipient(stewardName, self?.PhoneMobile ?? "", caller);
 
         var eventDesc = await StewardsMessages.EventDescAsync(conn, req.EventNo);
-        var result = await StewardsMessages.SendAsync(messageChannels, recipient, req.EventNo, eventDesc, text, stewardName, isTestEvent);
-        Console.WriteLine($"[StewardsMsg] event {req.EventNo} rider {req.RiderAutoID} to={req.To} by {caller}: {result.Via} ok={result.Success}");
+        var result = await StewardsMessages.SendAsync(messageChannels, recipient, req.EventNo, eventDesc, text, stewardName, isTestEvent, fromYarding);
+        Console.WriteLine($"[StewardsMsg] event {req.EventNo} rider {req.RiderAutoID} to={req.To} by {caller}{(fromYarding ? " (yarding)" : "")}: {result.Via} ok={result.Success}");
         return Results.Ok(new { success = result.Success, via = result.Via, message = result.Message, devices = result.Devices });
+    }).RequireAuthorization();
+
+    // ==================== YARDING COORDINATOR (John, 18 Dec 2026) ====================
+    // Riders with a horse in the yarding (search like Stewards), their details with only the yarded horses, and every yard
+    // in yard-number order. Call + Message use the Stewards Message endpoint (From "yarding").
+    IResult NotYarding() => Results.Json(new { success = false, message = "You are not the yarding coordinator on this event." }, statusCode: 403);
+
+    app.MapGet("/api/yarding", async (HttpContext http, int eventNo) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenYarding)) return NotYarding();
+        var riders = StewardsYarding.OnlyYarded(await StewardsRiders.LoadAsync(conn, eventNo));
+        var yards = await StewardsYarding.LoadYardsAsync(conn, eventNo);
+        return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, riders, yards });
+    }).RequireAuthorization();
+
+    app.MapGet("/api/yarding/rider", async (HttpContext http, int eventNo, int riderAutoID) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenYarding)) return NotYarding();
+        int testEventNo = await EffectiveTestEventNoAsync();
+        bool isTestEvent = testEventNo > 0 && eventNo == testEventNo;
+        StewardsRiderDetails.Details? details;
+        try { details = await StewardsRiderDetails.LoadAsync(conn, eventNo, riderAutoID, isTestEvent, EventWindow.Today); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Yarding] rider details failed (event {eventNo}, rider {riderAutoID}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not read this rider's details." }, statusCode: 500);
+        }
+        if (details == null)
+            return Results.Json(new { success = false, message = "This rider is not entered at this event." }, statusCode: 404);
+        var yarded = StewardsYarding.OnlyYarded(details);
+        if (yarded.Animals.Length == 0)
+            return Results.Json(new { success = false, message = "This rider has no horse in the yarding." }, statusCode: 404);
+        http.Response.Headers["Cache-Control"] = "no-store";
+        return Results.Ok(new { success = true, eventNo, rider = yarded });
     }).RequireAuthorization();
 
     // ==================== STEWARD NOTES ON RIDERS (John, 9 Dec 2026) ====================
