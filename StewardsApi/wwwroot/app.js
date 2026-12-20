@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoStewards';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-18-yarding1';
+const APP_VERSION = '2026-12-21-vet1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -407,6 +407,7 @@ function restoreScreenAfterHelp() {
     if (sc === 'stewards' && hasEntityId(state.session && state.session.eventNo)) setTimeout(() => window.openStewards(), 200);
     if (sc === 'medic' && hasEntityId(state.session && state.session.eventNo) && mayUseMedic()) setTimeout(() => window.openMedic(), 200);
     if (sc === 'yarding' && hasEntityId(state.session && state.session.eventNo) && mayUseYarding()) setTimeout(() => window.openYarding(), 200);
+    if ((sc === 'vet' || sc === 'vettt') && hasEntityId(state.session && state.session.eventNo) && mayUseVet()) setTimeout(() => window.openVet(), 200);
   } catch (_) {}
 }
 
@@ -437,7 +438,7 @@ function renderHome() {
   if (!hasRiderId(getSessionRiderAutoID())) {
     if (signedOut) signedOut.classList.remove('hidden');
     if (signedIn) signedIn.classList.add('hidden');
-    ['screen-stewards', 'screen-class', 'screen-rider', 'screen-medic', 'screen-medicrider', 'screen-yarding'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+    ['screen-stewards', 'screen-class', 'screen-rider', 'screen-medic', 'screen-medicrider', 'screen-yarding', 'screen-vet', 'screen-vettt'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
     if (headerEvent) headerEvent.textContent = 'Not signed in';
     try { updatePwaInstallUi(); } catch (_) {}
     updateNoEventPoll();
@@ -478,6 +479,8 @@ function renderHome() {
   if (stBtn) stBtn.classList.toggle('hidden', !mayUseStewards());
   const medBtn = document.getElementById('home-medic-btn');
   if (medBtn) medBtn.classList.toggle('hidden', !mayUseMedic());
+  const vetBtn = document.getElementById('home-vet-btn');
+  if (vetBtn) vetBtn.classList.toggle('hidden', !mayUseVet());
   const yardBtn = document.getElementById('home-yarding-btn');
   if (yardBtn) yardBtn.classList.toggle('hidden', !mayUseYarding());
   renderOutboxNotes();
@@ -499,6 +502,10 @@ function showScreen(name) {
   if (mr) mr.classList.toggle('hidden', name !== 'medicrider');
   const yd = document.getElementById('screen-yarding');
   if (yd) yd.classList.toggle('hidden', name !== 'yarding');
+  const vt = document.getElementById('screen-vet');
+  if (vt) vt.classList.toggle('hidden', name !== 'vet');
+  const vtt = document.getElementById('screen-vettt');
+  if (vtt) vtt.classList.toggle('hidden', name !== 'vettt');
   try { window.scrollTo(0, 0); } catch (_) {}
 }
 
@@ -1799,12 +1806,14 @@ function renderOutboxNotes() {
   const falls = mine.filter(x => x.kind === 'fall').length;
   const checks = mine.filter(x => x.kind === 'check' || x.kind === 'esnz').length;
   const notes = mine.filter(x => x.kind === 'note').length;
+  const vets = mine.filter(x => x.kind === 'vet').length;
   const parts = [];
+  if (vets) parts.push(vets + (vets === 1 ? ' vet record' : ' vet records'));
   if (notes) parts.push(notes + (notes === 1 ? ' note' : ' notes'));
   if (falls) parts.push(falls + (falls === 1 ? ' fall' : ' falls'));
   if (checks) parts.push(checks + (checks === 1 ? ' check' : ' checks'));
   const text = parts.length ? parts.join(' and ') + ' waiting to send (no signal). It sends by itself when signal is back.' : '';
-  ['stewards-outbox', 'medic-outbox'].forEach(id => {
+  ['stewards-outbox', 'medic-outbox', 'vet-outbox'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     el.textContent = text;
@@ -1848,6 +1857,7 @@ async function flushOutbox() {
     if (getStewardsScreen() === 'rider' && riderNotes.riderAutoID) loadRiderNotes(riderNotes.riderAutoID);
     loadMedStatus();
     if (getStewardsScreen() === 'medic') loadMedicFalls();
+    if (getStewardsScreen() === 'vet' || getStewardsScreen() === 'vettt') loadVet(false);
   }
   return sent;
 }
@@ -2761,6 +2771,909 @@ window.saveRiderNote = async function () {
     await loadRiderNotes(id);
   }
   renderOutboxNotes();
+};
+
+// --------------- Vet (John, 21 Dec 2026) ---------------
+// GET /api/vet?eventNo= : the event's inspection timetables (arrival, 1st / 2nd horse inspection) and XC timetables with their
+// entries, and every vet record (inspection results, XC recovery readings, vet calls). withRiders=1 also sends the riders and
+// horses for picking the horse on a vet call. Kept on the phone per event; saves go through the outbox with no signal.
+// Tabs: eventing = Inspections + XC recovery + Calls; other events with inspections = Inspections + Calls; any other show = Calls.
+
+const VET_CACHE_KEY = 'stewards_vet_v1_';
+const VET_POLL_MS = 20000;
+const VET_RESULTS = [
+  { code: 'A', label: 'Accepted', cls: 'ok' },
+  { code: 'H', label: 'Held', cls: 'held' },
+  { code: 'NP', label: 'Not accepted', cls: 'np' },
+  { code: 'WD', label: 'Withdrawn', cls: 'wd' }
+];
+const VET_XC_TAGS = ['Cooling', 'Walking', 'Treated', 'Lame', 'Cut / wound'];
+const VET_CALL_PLACES_XC = ['XC fence', 'XC finish'];
+const VET_CALL_PLACES = ['Warm-up', 'Arena', 'Stables / yards', 'Float park', 'Other'];
+const VET_CALL_REASONS = ['Lameness', 'Wound / injury', 'Horse fall', 'Colic', 'Heat / exhaustion', 'Welfare concern', 'Other'];
+const VET_CALLED_BY = ['Steward', 'Fence judge', 'TD', 'Rider', 'Official vet', 'Treating vet', 'Other'];
+const VET_CALL_OUTCOMES = ['Open', 'Fit to continue', 'Treated, stays', 'Withdrawn', 'Referred to clinic'];
+/** XC recovery alert line (suggested; John / the vets can change it): temp 40.0 °C or more, or HR 80 or more from 10 minutes. */
+const VET_HIGH_TEMP = 40.0;
+const VET_HIGH_HR = 80;
+
+const vet = { eventNo: 0, tts: [], records: [], riders: [], hasInsp: false, hasXc: false, loadedAt: '', loading: false, error: '',
+  fromCache: false, view: '', day: { insp: '', xc: '' }, xcFilter: 'finish', callFilter: 'open', ttId: 0, ttFilter: 'all', ttQuery: '',
+  timer: null, tick: null };
+let vetForm = null;   // the open record sheet
+
+const vf = (o, name) => o ? (o[name] ?? o[name.charAt(0).toLowerCase() + name.slice(1)]) : undefined;
+function mayUseVet() { return hasScreen('vet') || !!state.isTestEvent; }
+
+function vetCacheKey(eventNo) { return VET_CACHE_KEY + eventNo; }
+function loadCachedVet(eventNo) {
+  try { const p = JSON.parse(localStorage.getItem(vetCacheKey(eventNo)) || 'null'); if (p && Array.isArray(p.tts)) return p; } catch (_) {}
+  return null;
+}
+function saveCachedVet() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(VET_CACHE_KEY) === 0 && k !== vetCacheKey(vet.eventNo)) localStorage.removeItem(k);
+    }
+    localStorage.setItem(vetCacheKey(vet.eventNo), JSON.stringify({ tts: vet.tts, records: vet.records, riders: vet.riders,
+      hasInsp: vet.hasInsp, hasXc: vet.hasXc, loadedAt: vet.loadedAt }));
+  } catch (e) { console.warn('[Vet] not cached', e); }
+}
+
+function vetTtsOf(kind) { return vet.tts.filter(t => vf(t, 'Kind') === kind); }
+function vetTt(id) { return vet.tts.find(t => entityId(vf(t, 'TimeTableID')) === entityId(id)) || null; }
+function vetEntries(t) { return vf(t, 'Entries') || []; }
+function vetEntry(t, entryId) { return vetEntries(t).find(e => entityId(vf(e, 'EntryID')) === entityId(entryId)) || null; }
+function vetRec(kind, ttId, entryId) {
+  return vet.records.find(r => vf(r, 'Kind') === kind && entityId(vf(r, 'TimeTableID')) === entityId(ttId)
+    && entityId(vf(r, 'EntryID')) === entityId(entryId)) || null;
+}
+function vetCalls() { return vet.records.filter(r => vf(r, 'Kind') === 3); }
+function vetEntryName(e) { return [vf(e, 'FirstName'), vf(e, 'LastName')].map(s => String(s || '').trim()).filter(Boolean).join(' '); }
+function vetHorse(e) { return String(vf(e, 'HorseName') || '').trim(); }
+
+/** A horse's inspection result: the vet record, else what Access has in tblScores (V = not accepted, W = withdrawn). */
+function vetInspResult(t, e) {
+  const r = vetRec(1, vf(t, 'TimeTableID'), vf(e, 'EntryID'));
+  const fin = r ? String(vf(r, 'FinalResult') || '') : '';
+  if (fin) return fin;
+  const sc = String(vf(e, 'ScoresInspection') || '').toUpperCase();
+  if (sc === 'V' || sc === 'E') return 'NP';
+  if (sc === 'W' || sc === 'R') return 'WD';
+  return '';
+}
+function vetResultPill(code, at) {
+  const m = { A: ['Accepted', 'vp-ok'], H: ['Held' + (at ? ' ' + at : ''), 'vp-held'], NP: ['Not accepted', 'vp-np'], WD: ['Withdrawn', 'vp-wd'] }[code];
+  return m ? '<span class="vet-pill ' + m[1] + '">' + escapeHtml(m[0]) + '</span>' : '<span class="vet-pill vp-todo">To do</span>';
+}
+function hhmmOf(nz) { const m = /(\d{2}:\d{2})$/.exec(String(nz || '')); return m ? m[1] : ''; }
+function dayOfNz(nz) { return String(nz || '').slice(0, 10); }
+
+function vetDays(kind) {
+  const set = new Set();
+  vetTtsOf(kind).forEach(t => { const d = String(vf(t, 'Day1Key') || ''); if (d) set.add(d); });
+  return Array.from(set).sort();
+}
+function vetDefaultDay(kind) {
+  const days = vetDays(kind);
+  if (!days.length) return '';
+  const today = nzTodayKey();
+  if (days.includes(today)) return today;
+  return days.find(d => d > today) || days[days.length - 1];
+}
+function vetPickedDay(kind) {
+  const days = vetDays(kind);
+  if (!days.includes(vet.day[kind])) vet.day[kind] = vetDefaultDay(kind);
+  return vet.day[kind];
+}
+
+// ----- NZ clock for XC recovery (tblScores.XCFinishTime = seconds after NZ midnight) -----
+
+function nzNowSeconds() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Pacific/Auckland', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+      .formatToParts(new Date());
+    const g = (t) => Number((parts.find(p => p.type === t) || {}).value || 0);
+    return (g('hour') % 24) * 3600 + g('minute') * 60 + g('second');
+  } catch (_) { const d = new Date(); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); }
+}
+function secToHhmm(sec) {
+  const s = ((Number(sec) % 86400) + 86400) % 86400;
+  return String(Math.floor(s / 3600)).padStart(2, '0') + ':' + String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+}
+
+/** Where a horse is in XC recovery: coming (on course), finish (readings due), done (OK / referred), or none. */
+function vetXcState(t, e, nowSec) {
+  const rec = vetRec(2, vf(t, 'TimeTableID'), vf(e, 'EntryID'));
+  const start = vf(e, 'XcStart'), fin = vf(e, 'XcFinish');
+  const out = rec ? String(vf(rec, 'XcOutcome') || '') : '';
+  const r = [1, 2, 3].map(i => rec && (vf(rec, 'Temp' + i) != null || vf(rec, 'Hr' + i) != null)
+    ? { t: vf(rec, 'Temp' + i), hr: vf(rec, 'Hr' + i), at: hhmmOf(vf(rec, 'Reading' + i + 'AtNz')) } : null);
+  const latest = r[2] || r[1] || r[0];
+  const high = !!latest && ((latest.t != null && Number(latest.t) >= VET_HIGH_TEMP)
+    || (latest.hr != null && Number(latest.hr) >= VET_HIGH_HR && (latest === r[1] || latest === r[2])));
+  const base = { rec, readings: r, high, outcome: out };
+  if (out === 'OK' || out === 'REFER') return Object.assign(base, { stage: 'done' });
+  if (fin == null || fin === '' || vf(e, 'XcNoFinish')) {
+    if (start != null && start !== '' && !vf(e, 'XcNoFinish') && fin == null) return Object.assign(base, { stage: 'coming' });
+    return Object.assign(base, { stage: rec ? 'finish' : 'none', mins: 0, due: '', dueAt: 1e9 });
+  }
+  let since = (nowSec - Number(fin) + 86400) % 86400;
+  if (since > 6 * 3600) since = 0;   // clock mismatch: treat as just finished
+  const mins = since / 60;
+  let due = '', dueAt = 1e9, overdue = false;
+  if (!r[0]) { due = '0-2 min due'; dueAt = 0; overdue = mins >= 2; }
+  else if (!r[1]) { dueAt = 10; overdue = mins >= 10; due = overdue ? '10 min due now' : '10 min in ' + Math.max(1, Math.ceil(10 - mins)) + ' min'; }
+  else if (!r[2]) { dueAt = 20; overdue = mins >= 20; due = overdue ? '20 min due now' : '20 min at ' + secToHhmm(Number(fin) + 1200); }
+  else { due = 'Readings done: tap OK'; dueAt = 30; }
+  return Object.assign(base, { stage: 'finish', mins, due, dueAt: dueAt - mins, overdue, finish: Number(fin) });
+}
+
+function vetXcRows(nowSec) {
+  const day = vetPickedDay('xc');
+  const rows = [];
+  vetTtsOf('xc').filter(t => !day || String(vf(t, 'Day1Key') || '') === day).forEach(t => {
+    vetEntries(t).forEach(e => {
+      const s = vetXcState(t, e, nowSec);
+      if (s.stage !== 'none') rows.push({ t, e, s });
+    });
+  });
+  return rows;
+}
+
+function vetCounts() {
+  const nowSec = nzNowSeconds();
+  let held = 0;
+  vetTtsOf('insp').forEach(t => vetEntries(t).forEach(e => { if (vetInspResult(t, e) === 'H') held++; }));
+  const xcDue = vet.hasXc ? vetXcRows(nowSec).filter(x => x.s.stage === 'finish' && (x.s.overdue || x.s.high)).length : 0;
+  const open = vetCalls().filter(c => !vf(c, 'Closed')).length;
+  return { held, xcDue, open };
+}
+
+// ----- screen -----
+
+window.openVet = function () {
+  if (!hasEntityId(state.session && state.session.eventNo)) return;
+  const label = document.getElementById('vet-event-label');
+  if (label) label.textContent = state.session.eventDesc || ('Event #' + state.session.eventNo);
+  showScreen('vet');
+  try {
+    if (!window._fromPopState) history.pushState({ screen: 'vet', ts: Date.now() }, '', screenHistoryUrl('vet'));
+  } catch (_) {}
+  renderOutboxNotes();
+  flushOutbox();
+  loadVet(true);
+  startVetPoll();
+  renderVet();
+};
+
+window.closeVet = function () {
+  stopVetPoll();
+  showScreen('home');
+  renderHome();
+};
+
+function startVetPoll() {
+  stopVetPoll();
+  vet.timer = setInterval(() => {
+    const sc = getStewardsScreen();
+    if ((sc === 'vet' || sc === 'vettt') && document.visibilityState !== 'hidden') loadVet(false);
+    else if (sc !== 'vet' && sc !== 'vettt') stopVetPoll();
+  }, VET_POLL_MS);
+  // XC "due in" times move with the clock.
+  vet.tick = setInterval(() => { if (getStewardsScreen() === 'vet' && vet.view === 'xc' && !isOverlayVisible(document.getElementById('vet-modal'))) renderVet(); }, 15000);
+}
+function stopVetPoll() {
+  if (vet.timer) { clearInterval(vet.timer); vet.timer = null; }
+  if (vet.tick) { clearInterval(vet.tick); vet.tick = null; }
+}
+
+window.refreshVet = function () { flushOutbox(); return loadVet(true); };
+
+async function loadVet(withRiders) {
+  const eventNo = entityId(state.session && state.session.eventNo);
+  if (!hasEntityId(eventNo)) return;
+  if (vet.eventNo !== eventNo) {
+    Object.assign(vet, { eventNo, tts: [], records: [], riders: [], hasInsp: false, hasXc: false, loadedAt: '', fromCache: false, view: '', viewPicked: false, ttId: 0 });
+    const c = loadCachedVet(eventNo);
+    if (c) Object.assign(vet, { tts: c.tts, records: c.records || [], riders: c.riders || [], hasInsp: !!c.hasInsp, hasXc: !!c.hasXc, loadedAt: c.loadedAt || '', fromCache: true });
+  }
+  if (vet.loading) return;
+  vet.loading = true;
+  if (withRiders) vet.error = '';
+  renderVetAll();
+  try {
+    const res = await apiFetch('/api/vet?eventNo=' + encodeURIComponent(eventNo) + (withRiders || !vet.riders.length ? '&withRiders=1' : ''));
+    if (entityId(state.session && state.session.eventNo) !== eventNo) return;
+    vet.tts = Array.isArray(vf(res, 'Timetables')) ? vf(res, 'Timetables') : [];
+    vet.records = Array.isArray(vf(res, 'Records')) ? vf(res, 'Records') : [];
+    vet.hasInsp = !!vf(res, 'HasInspections');
+    vet.hasXc = !!vf(res, 'HasXc');
+    if (Array.isArray(vf(res, 'Riders'))) vet.riders = vf(res, 'Riders');
+    vet.loadedAt = (res && res.loadedAt) || new Date().toISOString();
+    vet.fromCache = false;
+    vet.error = '';
+    applyQueuedVetSaves();
+    saveCachedVet();
+  } catch (e) {
+    console.warn('[Vet] load failed', e);
+    if (e && e.status === 403) {
+      vet.error = (e.data && e.data.message) || 'You are not a vet on this event.';
+      vet.tts = []; vet.records = [];
+    } else if (e && e.status === 500 && e.data && e.data.message) {
+      vet.error = e.data.message;
+    } else {
+      vet.error = vet.tts.length || vet.records.length
+        ? 'No signal: showing the vet lists saved on this phone.'
+        : 'Could not load the vet lists: ' + ((e && e.message) || e) + '. Tap Refresh to try again.';
+    }
+  } finally {
+    vet.loading = false;
+    renderVetAll();
+  }
+}
+
+function renderVetAll() {
+  const sc = getStewardsScreen();
+  if (sc === 'vet') renderVet();
+  if (sc === 'vettt') renderVetTimetable();
+}
+
+function vetViews() {
+  const v = [];
+  if (vet.hasInsp) v.push('insp');
+  if (vet.hasXc) v.push('xc');
+  v.push('calls');
+  return v;
+}
+
+window.setVetView = function (view) {
+  const views = vetViews();
+  vet.view = views.includes(view) ? view : views[0];
+  vet.viewPicked = true;
+  renderVet();
+};
+
+function renderVetTabs() {
+  const views = vetViews();
+  // Until the vet picks a tab, open on the first one this event has (it is only known once the lists have loaded).
+  if (!vet.viewPicked || !views.includes(vet.view)) vet.view = views[0];
+  const c = vetCounts();
+  const n = { insp: c.held, xc: c.xcDue, calls: c.open };
+  const labels = { insp: 'Inspections', xc: 'XC recovery', calls: 'Calls' };
+  const tabs = document.getElementById('vet-tabs');
+  if (tabs) {
+    tabs.classList.toggle('hidden', views.length < 2);
+    tabs.innerHTML = views.map(v => '<button type="button" class="view-tab' + (vet.view === v ? ' on' : '') + '" data-vet-view="' + v
+      + '" aria-selected="' + (vet.view === v) + '" onclick="setVetView(\'' + v + '\')">' + labels[v]
+      + (n[v] ? '<span class="vet-tab-n">' + n[v] + '</span>' : '') + '</button>').join('');
+  }
+  const nc = document.getElementById('vet-new-call');
+  if (nc) nc.classList.toggle('hidden', vet.view !== 'calls');
+}
+
+function vetChip(label, on, onclick) {
+  return '<button type="button" class="vet-chip' + (on ? ' on' : '') + '" onclick="' + onclick + '">' + escapeHtml(label) + '</button>';
+}
+
+window.setVetDay = function (kind, day) { vet.day[kind] = day; renderVet(); };
+window.setVetXcFilter = function (f) { vet.xcFilter = f; renderVet(); };
+window.setVetCallFilter = function (f) { vet.callFilter = f; renderVet(); };
+
+function renderVet() {
+  renderVetTabs();
+  const listEl = document.getElementById('vet-list');
+  const chipsEl = document.getElementById('vet-chips');
+  const countEl = document.getElementById('vet-count');
+  const statusEl = document.getElementById('vet-status');
+  if (!listEl) return;
+  if (statusEl) {
+    const msg = vet.loading && !vet.tts.length && !vet.records.length && !vet.loadedAt ? 'Loading the vet lists…' : vet.error;
+    statusEl.textContent = msg || '';
+    statusEl.classList.toggle('hidden', !msg);
+  }
+  const when = formatLoadedAt(vet.loadedAt);
+  const upd = when ? ' · updated ' + when + (vet.fromCache ? ' (saved on phone)' : '') : '';
+  if (vet.view === 'insp') {
+    const days = vetDays('insp');
+    const day = vetPickedDay('insp');
+    if (chipsEl) chipsEl.innerHTML = days.length > 1 ? days.map(d => vetChip(formatDayKey(d), d === day, "setVetDay('insp','" + d + "')")).join('') : '';
+    const tts = vetTtsOf('insp').filter(t => !day || String(vf(t, 'Day1Key') || '') === day)
+      .sort((a, b) => String(vf(a, 'StartTime') || '99:99').localeCompare(String(vf(b, 'StartTime') || '99:99')));
+    if (countEl) countEl.textContent = tts.length + ' inspection' + (tts.length === 1 ? '' : 's') + upd;
+    listEl.innerHTML = tts.length ? tts.map(vetInspCard).join('')
+      : '<div class="card p-4 text-sm text-[#6B6A65]">No inspections in the timetable for this day.</div>';
+  } else if (vet.view === 'xc') {
+    const days = vetDays('xc');
+    const day = vetPickedDay('xc');
+    const nowSec = nzNowSeconds();
+    const rows = vetXcRows(nowSec);
+    const fin = rows.filter(x => x.s.stage === 'finish').sort((a, b) => (b.s.overdue || b.s.high) - (a.s.overdue || a.s.high) || a.s.dueAt - b.s.dueAt);
+    const done = rows.filter(x => x.s.stage === 'done');
+    const coming = rows.filter(x => x.s.stage === 'coming');
+    if (chipsEl) chipsEl.innerHTML = (days.length > 1 ? days.map(d => vetChip(formatDayKey(d), d === day, "setVetDay('xc','" + d + "')")).join('') : '')
+      + vetChip('At finish (' + fin.length + ')', vet.xcFilter === 'finish', "setVetXcFilter('finish')")
+      + vetChip('On course (' + coming.length + ')', vet.xcFilter === 'coming', "setVetXcFilter('coming')")
+      + vetChip('Done (' + done.length + ')', vet.xcFilter === 'done', "setVetXcFilter('done')");
+    if (countEl) countEl.textContent = 'Horses appear here as they finish cross country' + upd;
+    let show = vet.xcFilter === 'done' ? done.slice().reverse() : vet.xcFilter === 'coming' ? coming : fin;
+    let html = show.map(x => vetXcRow(x)).join('');
+    if (vet.xcFilter === 'finish' && done.length) html += '<div class="vet-grp">Recently done</div>' + done.slice(-3).reverse().map(x => vetXcRow(x)).join('');
+    listEl.innerHTML = html || '<div class="card p-4 text-sm text-[#6B6A65]">'
+      + (vet.xcFilter === 'coming' ? 'No horses on course.' : vet.xcFilter === 'done' ? 'No horses done yet.' : 'No horses waiting at the finish.') + '</div>';
+  } else {
+    if (chipsEl) chipsEl.innerHTML = ['open', 'today', 'all'].map(f => {
+      const n = vetFilteredCalls(f).length;
+      return vetChip({ open: 'Open', today: 'Today', all: 'All' }[f] + ' (' + n + ')', vet.callFilter === f, "setVetCallFilter('" + f + "')");
+    }).join('');
+    const calls = vetFilteredCalls(vet.callFilter);
+    if (countEl) countEl.textContent = vetCalls().length + ' vet call' + (vetCalls().length === 1 ? '' : 's') + ' at this event' + upd;
+    listEl.innerHTML = calls.length ? calls.map(vetCallCard).join('')
+      : '<div class="card p-4 text-sm text-[#6B6A65]">' + (vet.callFilter === 'open' ? 'No open vet calls.' : 'No vet calls yet.') + '</div>';
+  }
+}
+
+function vetInspCard(t) {
+  const es = vetEntries(t);
+  let done = 0, held = 0, np = 0;
+  es.forEach(e => { const r = vetInspResult(t, e); if (r === 'H') held++; else if (r) done++; if (r === 'NP') np++; });
+  const pct = es.length ? Math.round(done * 100 / es.length) : 0;
+  const pill = held ? '<span class="vet-pill vp-held">' + held + ' held</span>'
+    : (es.length && done === es.length ? '<span class="vet-pill vp-ok">All done</span>' : done ? '' : '<span class="vet-pill vp-todo">Not started</span>');
+  const id = entityId(vf(t, 'TimeTableID'));
+  return '<div class="card vet-row p-3' + (held ? ' held' : '') + '" data-vettt="' + id + '" onclick="openVetTimetable(' + id + ')">'
+    + '<div class="flex items-center justify-between gap-2"><div class="font-bold text-[15px]">' + escapeHtml(vf(t, 'Title') || 'Inspection') + '</div>' + pill + '</div>'
+    + '<div class="text-[12px] text-[#6B6A65] mt-0.5">' + escapeHtml(vetTtWhen(t)) + '</div>'
+    + '<div class="text-[12px] text-[#4A4943] truncate">' + escapeHtml(vf(t, 'ClassDesc') || '') + '</div>'
+    + '<div class="flex items-center justify-between mt-1 text-[13px]"><div><b>' + done + '</b> of ' + es.length + ' done</div>'
+    + (np ? '<div style="color:#B42318;font-weight:700;">' + np + ' not accepted</div>' : '') + '</div>'
+    + '<div class="vet-prog"><div style="width:' + pct + '%"></div></div></div>';
+}
+
+function vetTtWhen(t) {
+  const parts = [];
+  const d = String(vf(t, 'Day1Key') || '');
+  if (d) parts.push(formatDayKey(d));
+  if (vf(t, 'StartTime')) parts.push(vf(t, 'StartTime'));
+  const ring = String(vf(t, 'RingName') || '').trim();
+  if (ring && ring !== 'No ring') parts.push(ring);
+  return parts.join(' · ');
+}
+
+function vetXcRow(x) {
+  const { t, e, s } = x;
+  const bn = vf(e, 'BackNo');
+  const reads = s.readings.map((r, i) => r ? ['0-2', '10', '20'][i] + ': ' + (r.t != null ? Number(r.t).toFixed(1) + '°' : '–') + ' ' + (r.hr != null ? r.hr : '–') : '').filter(Boolean).join(' · ');
+  let pill, cls = '';
+  if (s.stage === 'done') pill = s.outcome === 'REFER' ? '<span class="vet-pill vp-np">Referred</span>' : '<span class="vet-pill vp-ok">OK</span>';
+  else if (s.stage === 'coming') pill = '<span class="vet-pill vp-wd">On course</span>';
+  else if (s.high) { pill = '<span class="vet-pill vp-np">High</span>'; cls = ' alert'; }
+  else if (s.overdue) { pill = '<span class="vet-pill vp-held">Due</span>'; cls = ' held'; }
+  else pill = '<span class="vet-pill vp-todo">' + (s.readings[0] ? 'Watching' : 'Due') + '</span>';
+  const line = s.stage === 'coming' ? 'On course' + (vf(e, 'XcStart') != null ? ' · started ' + secToHhmm(vf(e, 'XcStart')) : '')
+    : s.stage === 'done' ? (s.outcome === 'REFER' ? 'Referred to treating vet' : 'OK') + (s.finish != null || vf(e, 'XcFinish') != null ? ' · finished ' + secToHhmm(vf(e, 'XcFinish')) : '')
+    : (s.finish != null ? 'Finished ' + secToHhmm(s.finish) + ' · ' : '') + (s.overdue ? '<b style="color:#B42318">' + escapeHtml(s.due) + '</b>' : escapeHtml(s.due));
+  return '<div class="card vet-row p-2.5 flex items-center gap-3' + cls + '" data-vetxc="' + entityId(vf(e, 'EntryID')) + '"'
+    + (s.stage === 'coming' ? '' : ' onclick="openVetXc(' + entityId(vf(t, 'TimeTableID')) + ',' + entityId(vf(e, 'EntryID')) + ')"') + '>'
+    + '<div class="bn-badge">' + (bn ? bn : '–') + '</div>'
+    + '<div class="flex-1 min-w-0"><div class="font-bold text-[14px] truncate">' + escapeHtml(vetHorse(e) || 'No horse') + '</div>'
+    + '<div class="text-[12px] text-[#6B6A65] truncate">' + escapeHtml(vetEntryName(e)) + '</div>'
+    + '<div class="text-[12px] text-[#4A4943]">' + line + '</div>'
+    + (reads ? '<div class="text-[12px] text-[#6B6A65]">' + escapeHtml(reads) + '</div>' : '') + '</div>' + pill + '</div>';
+}
+
+function vetFilteredCalls(f) {
+  const today = nzTodayKey();
+  return vetCalls().filter(c => f === 'all' || (f === 'open' ? !vf(c, 'Closed') : dayOfNz(vf(c, 'CallAtNz')) === today))
+    .slice().sort((a, b) => (!!vf(a, 'Closed') - !!vf(b, 'Closed')) || String(vf(b, 'CallAtNz') || '').localeCompare(String(vf(a, 'CallAtNz') || '')));
+}
+
+function vetCallHorse(c) {
+  const name = String(vf(c, 'HorseName') || '').trim();
+  return name || String(vf(c, 'HorseText') || '').trim() || 'Unknown horse';
+}
+
+function vetCallCard(c) {
+  const id = entityId(vf(c, 'VetRecordID'));
+  const bn = vf(c, 'BackNo');
+  const out = String(vf(c, 'Outcome') || 'Open');
+  const pill = out === 'Open' ? '<span class="vet-pill vp-np">Open</span>'
+    : out === 'Withdrawn' ? '<span class="vet-pill vp-wd">Withdrawn</span>'
+    : out === 'Referred to clinic' ? '<span class="vet-pill vp-held">Referred</span>' : '<span class="vet-pill vp-ok">' + escapeHtml(out) + '</span>';
+  const what = [vf(c, 'Location'), vf(c, 'Reason')].map(s => String(s || '').trim()).filter(Boolean).join(' · ');
+  const lines = String(vf(c, 'Comment') || '').split('\n').filter(Boolean);
+  const last = lines.length ? lines[lines.length - 1] : '';
+  const by = [hhmmOf(vf(c, 'CallAtNz')), vf(c, 'CalledBy') ? 'Called by ' + vf(c, 'CalledBy') : '', vf(c, 'TreatingVet') ? 'Treating vet ' + vf(c, 'TreatingVet') : '']
+    .filter(Boolean).join(' · ');
+  const pending = id <= 0;
+  return '<div class="card vet-row p-3' + (out === 'Open' ? ' alert' : '') + '" data-vetcall="' + id + '"'
+    + (pending ? '' : ' onclick="openVetCall(' + id + ')"') + '>'
+    + '<div class="flex items-center gap-3"><div class="bn-badge"' + (bn ? '' : ' style="background:#EEF0F3;color:#667085"') + '>' + (bn ? bn : '?') + '</div>'
+    + '<div class="flex-1 min-w-0"><div class="font-bold text-[15px] truncate">' + escapeHtml(vetCallHorse(c)) + '</div>'
+    + '<div class="text-[12px] text-[#6B6A65] truncate">' + escapeHtml(String(vf(c, 'RiderName') || '').trim() || (bn ? '' : 'Not entered at this event')) + '</div></div>'
+    + pill + '</div>'
+    + (what ? '<div class="text-[13px] mt-1.5"><b>' + escapeHtml(what) + '</b></div>' : '')
+    + (last ? '<div class="text-[12.5px] text-[#4A4943] mt-0.5">' + escapeHtml(last) + '</div>' : '')
+    + '<div class="text-[11.5px] text-[#6B6A65] mt-0.5">' + escapeHtml(by) + (pending ? ' · waiting to send' : '') + '</div></div>';
+}
+
+// ----- one inspection timetable -----
+
+window.openVetTimetable = function (ttId) {
+  vet.ttId = entityId(ttId);
+  vet.ttQuery = '';
+  vet.ttFilter = 'all';
+  const s = document.getElementById('vettt-search');
+  if (s) s.value = '';
+  showScreen('vettt');
+  try {
+    if (!window._fromPopState) history.pushState({ screen: 'vettt', ts: Date.now() }, '', screenHistoryUrl('vettt'));
+  } catch (_) {}
+  renderVetTimetable();
+};
+
+window.closeVetTimetable = function () {
+  showScreen('vet');
+  renderVet();
+};
+
+window.setVetTtFilter = function (f) { vet.ttFilter = f; renderVetTimetable(); };
+window.onVetTtSearch = function () {
+  const s = document.getElementById('vettt-search');
+  vet.ttQuery = s ? s.value : '';
+  renderVetTimetable();
+};
+
+function vetInspRow(t, e) {
+  const r = vetInspResult(t, e);
+  const rec = vetRec(1, vf(t, 'TimeTableID'), vf(e, 'EntryID'));
+  const heldAt = r === 'H' && rec ? hhmmOf(vf(rec, 'Result1AtNz')) : '';
+  const yards = (vf(e, 'YardNos') || []).map(String).filter(Boolean);
+  const sub = [vetEntryName(e), vf(e, 'ClassNo') ? 'Class ' + vf(e, 'ClassNo') : '', yards.length ? 'Yard ' + yards.join(', ') : ''].filter(Boolean).join(' · ');
+  const bn = vf(e, 'BackNo');
+  return '<div class="card vet-row p-2.5 flex items-center gap-3' + (r === 'H' ? ' held' : '') + '" data-vetentry="' + entityId(vf(e, 'EntryID'))
+    + '" onclick="openVetInspection(' + entityId(vf(t, 'TimeTableID')) + ',' + entityId(vf(e, 'EntryID')) + ')">'
+    + '<div class="bn-badge">' + (bn ? bn : '–') + '</div>'
+    + '<div class="flex-1 min-w-0"><div class="font-bold text-[14px] truncate">' + escapeHtml(vetHorse(e) || 'No horse') + '</div>'
+    + '<div class="text-[12px] text-[#6B6A65] truncate">' + escapeHtml(sub) + '</div></div>'
+    + vetResultPill(r, heldAt) + '</div>';
+}
+
+function renderVetTimetable() {
+  const t = vetTt(vet.ttId);
+  const listEl = document.getElementById('vettt-list');
+  if (!listEl) return;
+  const title = document.getElementById('vettt-title');
+  const sub = document.getElementById('vettt-sub');
+  if (!t) { listEl.innerHTML = '<div class="card p-4 text-sm text-[#6B6A65]">This inspection is no longer in the timetable.</div>'; return; }
+  const es = vetEntries(t).slice();
+  const res = es.map(e => ({ e, r: vetInspResult(t, e) }));
+  const done = res.filter(x => x.r && x.r !== 'H').length;
+  if (title) title.textContent = vf(t, 'Title') || 'Inspection';
+  if (sub) sub.textContent = [vetTtWhen(t), done + ' / ' + es.length].filter(Boolean).join(' · ');
+  const held = res.filter(x => x.r === 'H');
+  const todo = res.filter(x => !x.r);
+  const fin = res.filter(x => x.r && x.r !== 'H');
+  const chips = document.getElementById('vettt-chips');
+  if (chips) chips.innerHTML = vetChip('To do (' + todo.length + ')', vet.ttFilter === 'todo', "setVetTtFilter('todo')")
+    + vetChip('Held (' + held.length + ')', vet.ttFilter === 'held', "setVetTtFilter('held')")
+    + vetChip('All (' + es.length + ')', vet.ttFilter === 'all', "setVetTtFilter('all')");
+  const q = String(vet.ttQuery || '').trim().toLowerCase();
+  const match = (x) => {
+    if (!q) return true;
+    if (/^\d+$/.test(q)) return String(vf(x.e, 'BackNo') || '').startsWith(q);
+    return vetHorse(x.e).toLowerCase().includes(q) || vetEntryName(x.e).toLowerCase().includes(q);
+  };
+  const sec = (label, list) => list.filter(match).length ? '<div class="vet-grp">' + label + '</div>' + list.filter(match).map(x => vetInspRow(t, x.e)).join('') : '';
+  let html = '';
+  if (vet.ttFilter !== 'todo') html += sec('Held: to re-present', held);
+  if (vet.ttFilter !== 'held') html += sec(vet.ttFilter === 'all' ? 'To do' : 'Next up', todo);
+  if (vet.ttFilter === 'all') html += sec('Done', fin);
+  listEl.innerHTML = html || '<div class="card p-4 text-sm text-[#6B6A65]">' + (q ? 'Nothing matches "' + escapeHtml(vet.ttQuery.trim()) + '".' : 'No horses here.') + '</div>';
+}
+
+// ----- record sheet (modal) -----
+
+function openVetModal(title) {
+  const m = document.getElementById('vet-modal');
+  const tl = document.getElementById('vet-modal-title');
+  if (tl) tl.textContent = title;
+  if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+}
+window.closeVetModal = function () {
+  try { stopVoiceIfRunning(); } catch (_) {}
+  const m = document.getElementById('vet-modal');
+  if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+  vetForm = null;
+};
+
+function vetCommentsHtml(text) {
+  const lines = String(text || '').split('\n').filter(Boolean);
+  if (!lines.length) return '';
+  return '<div class="f-label">Earlier comments</div>' + lines.map(l => '<div class="med-comment">' + escapeHtml(l) + '</div>').join('');
+}
+function vetCommentBox(label) {
+  return '<div class="flex items-center justify-between"><div class="f-label">' + escapeHtml(label) + '</div>'
+    + '<button type="button" id="vet-voice-btn" class="tt-title-btn" onclick="startVoiceToText(\'vet-comment\', \'vet-voice-btn\')">Voice</button></div>'
+    + '<textarea id="vet-comment" rows="3" class="f-input" maxlength="2000" oninput="vetForm && (vetForm.comment = this.value)">'
+    + escapeHtml((vetForm && vetForm.comment) || '') + '</textarea>';
+}
+function vetHorseHead(e, extra) {
+  const bn = vf(e, 'BackNo');
+  return '<div class="flex items-center gap-3 mt-1 mb-1"><div class="bn-badge" style="font-size:18px;">' + (bn ? bn : '–') + '</div>'
+    + '<div class="min-w-0"><div class="font-bold text-[16px]">' + escapeHtml(vetHorse(e) || 'No horse') + '</div>'
+    + '<div class="text-[12px] text-[#6B6A65]">' + escapeHtml([vetEntryName(e), extra].filter(Boolean).join(' · ')) + '</div></div></div>';
+}
+
+window.openVetInspection = function (ttId, entryId) {
+  const t = vetTt(ttId), e = t && vetEntry(t, entryId);
+  if (!t || !e) return;
+  const rec = vetRec(1, ttId, entryId);
+  vetForm = { kind: 'insp', ttId: entityId(ttId), entryId: entityId(entryId),
+    idc: rec ? !!vf(rec, 'IdChecked') : false, vacc: rec ? !!vf(rec, 'VaccChecked') : false,
+    r1: rec ? String(vf(rec, 'Result1') || '') : (vetInspResult(t, e) || ''), r2: rec ? String(vf(rec, 'Result2') || '') : '',
+    comment: '', saving: false, error: '' };
+  openVetModal(vf(t, 'Title') || 'Inspection');
+  renderVetInspForm();
+};
+
+window.vetSet = function (field, value) {
+  if (!vetForm) return;
+  const box = document.getElementById('vet-comment');
+  if (box) vetForm.comment = box.value;
+  vetCaptureInputs();
+  if (typeof vetForm[field] === 'boolean') vetForm[field] = !vetForm[field];
+  else vetForm[field] = vetForm[field] === value && field !== 'outcome' ? '' : value;
+  if (field === 'r1' && vetForm.r1 !== 'H') vetForm.r2 = '';
+  if (vetForm.kind === 'insp') renderVetInspForm();
+  else if (vetForm.kind === 'xc') renderVetXcForm();
+  else renderVetCallForm();
+};
+
+function renderVetInspForm() {
+  const f = vetForm, body = document.getElementById('vet-modal-body');
+  if (!f || !body) return;
+  const t = vetTt(f.ttId), e = t && vetEntry(t, f.entryId);
+  if (!e) return;
+  const rec = vetRec(1, f.ttId, f.entryId);
+  const yards = (vf(e, 'YardNos') || []).join(', ');
+  const btn = (r, field) => '<button type="button" class="vet-res ' + r.cls + (f[field] === r.code ? ' on' : '') + '" onclick="vetSet(\'' + field + '\',\'' + r.code + '\')">' + r.label + '</button>';
+  const at1 = rec && vf(rec, 'Result1AtNz') ? ' · ' + hhmmOf(vf(rec, 'Result1AtNz')) : '';
+  let html = vetHorseHead(e, [vf(e, 'ClassNo') ? 'Class ' + vf(e, 'ClassNo') : '', yards ? 'Yard ' + yards : ''].filter(Boolean).join(' · '))
+    + '<label class="vet-tick"><input type="checkbox"' + (f.idc ? ' checked' : '') + ' onchange="vetSet(\'idc\')"> Horse ID / passport checked</label>'
+    + (vf(t, 'Arrival') ? '<label class="vet-tick"><input type="checkbox"' + (f.vacc ? ' checked' : '') + ' onchange="vetSet(\'vacc\')"> Vaccinations current</label>' : '')
+    + '<div class="f-label">' + (vf(t, 'Arrival') ? 'Result' : '1st presentation') + at1 + '</div>'
+    + '<div class="grid grid-cols-2 gap-2">' + VET_RESULTS.map(r => btn(r, 'r1')).join('') + '</div>';
+  if (f.r1 === 'H') {
+    html += '<div class="f-label">Re-inspection (holding box)</div><div class="grid grid-cols-2 gap-2">'
+      + VET_RESULTS.filter(r => r.code === 'A' || r.code === 'NP').map(r => btn(r, 'r2')).join('') + '</div>';
+  }
+  html += vetCommentsHtml(rec && vf(rec, 'Comment')) + vetCommentBox(rec && vf(rec, 'Comment') ? 'Add a comment' : 'Comments')
+    + (vf(t, 'WritesResults') ? '<div class="text-[11.5px] text-[#6B6A65] mt-2">The final result goes into the results: Not accepted = V, Withdrawn = W.</div>' : '')
+    + (rec && vf(rec, 'UpdatedBy') ? '<div class="text-[11.5px] text-[#6B6A65] mt-1">Last saved by ' + escapeHtml(vf(rec, 'UpdatedBy')) + ' ' + escapeHtml(hhmmOf(vf(rec, 'UpdatedAtNz'))) + '</div>'
+      : rec && vf(rec, 'CreatedBy') ? '<div class="text-[11.5px] text-[#6B6A65] mt-1">Recorded by ' + escapeHtml(vf(rec, 'CreatedBy')) + '</div>' : '')
+    + (f.error ? '<div class="text-[13px] text-[#B42318] font-semibold mt-2">' + escapeHtml(f.error) + '</div>' : '')
+    + '<button type="button" class="vet-save mt-3" onclick="saveVetInspection()"' + (f.saving ? ' disabled' : '') + '>' + (f.saving ? 'Saving…' : 'Save') + '</button>';
+  body.innerHTML = html;
+}
+
+/** Puts a just-saved record into the lists straight away (also with no signal); the next load replaces it. */
+function vetApplyLocal(kind, body, id) {
+  const ev = entityId(body.EventNo);
+  if (ev !== vet.eventNo) return;
+  const name = signedInName();
+  const now = (nzTodayKey() + ' ' + nowHHMM());
+  const line = String(body.Comment || '').trim() ? nowHHMM() + ' ' + name + ': ' + String(body.Comment).trim() : '';
+  let rec;
+  if (kind === 3) {
+    const bid = entityId(body.VetRecordID);
+    rec = vet.records.find(r => vf(r, 'Kind') === 3
+      && ((bid !== 0 && entityId(vf(r, 'VetRecordID')) === bid) || (!!body.ClientId && vf(r, 'ClientId') === body.ClientId)));
+  } else {
+    rec = vetRec(kind, body.TimeTableID, body.EntryID);
+  }
+  if (!rec) {
+    rec = { Kind: kind, VetRecordID: id || 0, TimeTableID: body.TimeTableID || 0, EntryID: body.EntryID || 0, Comment: '', CreatedBy: name,
+      CreatedAtNz: now, CallAtNz: now, ClientId: body.ClientId || '' };
+    vet.records.push(rec);
+  }
+  const set = (k, v) => { rec[k] = v; const lc = k.charAt(0).toLowerCase() + k.slice(1); if (lc in rec) rec[lc] = v; };
+  if (kind === 1) {
+    const fin = body.Result1 === 'H' ? (body.Result2 || 'H') : (body.Result1 || '');
+    if (body.Result1 && body.Result1 !== vf(rec, 'Result1')) set('Result1AtNz', now);
+    set('IdChecked', !!body.IdChecked); set('VaccChecked', !!body.VaccChecked); set('Result1', body.Result1 || '');
+    set('Result2', body.Result2 || ''); set('FinalResult', fin);
+  } else if (kind === 2) {
+    [1, 2, 3].forEach(i => {
+      const had = vf(rec, 'Temp' + i) != null || vf(rec, 'Hr' + i) != null;
+      set('Temp' + i, body['Temp' + i]); set('Hr' + i, body['Hr' + i]);
+      if (!had && (body['Temp' + i] != null || body['Hr' + i] != null)) set('Reading' + i + 'AtNz', now);
+    });
+    set('XcOutcome', body.Outcome || ''); set('Tags', body.Tags || '');
+  } else {
+    ['Location', 'Reason', 'CalledBy', 'TreatingVet', 'Outcome', 'HorseText', 'BackNo', 'EntryID'].forEach(k => set(k, body[k]));
+    set('HorseName', body._horseName || ''); set('RiderName', body._riderName || '');
+    set('Closed', (body.Outcome || 'Open') !== 'Open');
+    if (id) set('VetRecordID', id);
+  }
+  if (line) set('Comment', (String(vf(rec, 'Comment') || '') ? vf(rec, 'Comment') + '\n' : '') + line);
+  set('UpdatedBy', name); set('UpdatedAtNz', now);
+  saveCachedVet();
+}
+
+/** After a load, saves still waiting in the outbox are put back on top of the server's lists. */
+function applyQueuedVetSaves() {
+  readOutbox().filter(x => x.kind === 'vet' && entityId(x.eventNo) === vet.eventNo).forEach(x => {
+    const kind = /inspection/.test(x.path) ? 1 : /\/xc/.test(x.path) ? 2 : 3;
+    try { vetApplyLocal(kind, x.body, 0); } catch (_) {}
+  });
+}
+
+async function vetPost(kind, path, body, label) {
+  const f = vetForm;
+  if (f) { f.saving = true; f.error = ''; }
+  const send = Object.assign({}, body);
+  delete send._horseName; delete send._riderName;
+  const r = await postOrQueue('vet', path, send, label);
+  if (f) f.saving = false;
+  if (!r.ok) {
+    if (f) f.error = r.error;
+    return false;
+  }
+  vetApplyLocal(kind, body, r.res ? entityId(r.res.vetRecordId) : 0);
+  if (!r.queued) loadVet(false);
+  renderOutboxNotes();
+  return true;
+}
+
+window.saveVetInspection = async function () {
+  const f = vetForm;
+  if (!f || f.saving) return;
+  const box = document.getElementById('vet-comment');
+  if (box) f.comment = box.value;
+  if (!f.r1 && !String(f.comment || '').trim() && !f.idc && !f.vacc) { f.error = 'Pick a result first.'; renderVetInspForm(); return; }
+  const t = vetTt(f.ttId), e = t && vetEntry(t, f.entryId);
+  renderVetInspForm();
+  const ok = await vetPost(1, '/api/vet/inspection', {
+    EventNo: vet.eventNo, TimeTableID: f.ttId, EntryID: f.entryId, IdChecked: !!f.idc, VaccChecked: !!f.vacc,
+    Result1: f.r1 || null, Result2: f.r1 === 'H' ? (f.r2 || null) : null, Comment: f.comment || '',
+    ClientAtUtc: new Date().toISOString(), ClientId: newClientId('vi')
+  }, 'Inspection #' + ((e && vf(e, 'BackNo')) || ''));
+  if (!ok) { renderVetInspForm(); return; }
+  window.closeVetModal();
+  renderVetAll();
+};
+
+// ----- XC recovery sheet -----
+
+window.openVetXc = function (ttId, entryId) {
+  const t = vetTt(ttId), e = t && vetEntry(t, entryId);
+  if (!t || !e) return;
+  const rec = vetRec(2, ttId, entryId);
+  const g = (k) => rec && vf(rec, k) != null ? String(vf(rec, k)) : '';
+  vetForm = { kind: 'xc', ttId: entityId(ttId), entryId: entityId(entryId),
+    t1: g('Temp1'), h1: g('Hr1'), t2: g('Temp2'), h2: g('Hr2'), t3: g('Temp3'), h3: g('Hr3'),
+    tags: rec ? String(vf(rec, 'Tags') || '').split(',').map(s => s.trim()).filter(Boolean) : [],
+    comment: '', saving: false, error: '' };
+  openVetModal('#' + (vf(e, 'BackNo') || '') + ' ' + (vetHorse(e) || 'XC recovery'));
+  renderVetXcForm();
+};
+
+function vetCaptureInputs() {
+  const f = vetForm;
+  if (!f) return;
+  if (f.kind === 'xc') ['t1', 'h1', 't2', 'h2', 't3', 'h3'].forEach(k => { const el = document.getElementById('vet-' + k); if (el) f[k] = el.value; });
+  if (f.kind === 'call') {
+    const tv = document.getElementById('vet-treating'); if (tv) f.treating = tv.value;
+    const fence = document.getElementById('vet-fence'); if (fence) f.fence = fence.value;
+    const ht = document.getElementById('vet-horsetext'); if (ht) f.horseText = ht.value;
+    const hs = document.getElementById('vet-horse-search'); if (hs) f.horseQuery = hs.value;
+  }
+}
+
+window.vetToggleTag = function (tag) {
+  const f = vetForm;
+  if (!f) return;
+  const box = document.getElementById('vet-comment'); if (box) f.comment = box.value;
+  vetCaptureInputs();
+  f.tags = f.tags.includes(tag) ? f.tags.filter(x => x !== tag) : f.tags.concat([tag]);
+  renderVetXcForm();
+};
+
+function renderVetXcForm() {
+  const f = vetForm, body = document.getElementById('vet-modal-body');
+  if (!f || !body) return;
+  const t = vetTt(f.ttId), e = t && vetEntry(t, f.entryId);
+  if (!e) return;
+  const rec = vetRec(2, f.ttId, f.entryId);
+  const fin = vf(e, 'XcFinish');
+  const row = (i, label) => {
+    const tv = f['t' + i], hv = f['h' + i];
+    const hiT = tv !== '' && Number(tv) >= VET_HIGH_TEMP, hiH = hv !== '' && i > 1 && Number(hv) >= VET_HIGH_HR;
+    const at = rec ? hhmmOf(vf(rec, 'Reading' + i + 'AtNz')) : '';
+    return '<tr><td class="py-1.5 pr-2"><b>' + label + '</b><div class="text-[11px] text-[#6B6A65]">' + (at || (fin != null ? 'at ' + secToHhmm(Number(fin) + [60, 600, 1200][i - 1]) : '')) + '</div></td>'
+      + '<td class="py-1.5 pr-2"><input id="vet-t' + i + '" class="vet-read' + (hiT ? ' high' : '') + '" inputmode="decimal" placeholder="°C" value="' + escapeHtml(tv) + '"></td>'
+      + '<td class="py-1.5"><input id="vet-h' + i + '" class="vet-read' + (hiH ? ' high' : '') + '" inputmode="numeric" placeholder="bpm" value="' + escapeHtml(hv) + '"></td></tr>';
+  };
+  body.innerHTML = '<div class="text-[12px] text-[#6B6A65] mb-1">' + escapeHtml([vetEntryName(e), fin != null ? 'finished ' + secToHhmm(fin) : ''].filter(Boolean).join(' · ')) + '</div>'
+    + '<table class="w-full"><tr class="text-[11px] text-[#6B6A65]"><th class="text-left font-semibold"></th><th class="text-left font-semibold">Temp °C</th><th class="text-left font-semibold">HR bpm</th></tr>'
+    + row(1, '0-2 min') + row(2, '10 min') + row(3, '20 min') + '</table>'
+    + '<div class="flex flex-wrap gap-2 mt-2">' + VET_XC_TAGS.map(tag => '<button type="button" class="vet-chip' + (f.tags.includes(tag) ? ' on' : '') + '" onclick="vetToggleTag(\'' + tag.replace(/'/g, "\\'") + '\')">' + escapeHtml(tag) + '</button>').join('') + '</div>'
+    + vetCommentsHtml(rec && vf(rec, 'Comment')) + vetCommentBox(rec && vf(rec, 'Comment') ? 'Add a comment' : 'Comments')
+    + (f.error ? '<div class="text-[13px] text-[#B42318] font-semibold mt-2">' + escapeHtml(f.error) + '</div>' : '')
+    + '<button type="button" class="vet-save mt-3" onclick="saveVetXc(\'\')"' + (f.saving ? ' disabled' : '') + '>' + (f.saving ? 'Saving…' : 'Save reading') + '</button>'
+    + '<div class="grid grid-cols-2 gap-2 mt-2">'
+    + '<button type="button" class="vet-res ok" onclick="saveVetXc(\'OK\')">OK to leave</button>'
+    + '<button type="button" class="vet-res np" onclick="saveVetXc(\'REFER\')">Refer to treating vet</button></div>'
+    + '<div class="text-[11.5px] text-[#6B6A65] mt-2">Refer to treating vet also opens a vet call for this horse.</div>';
+}
+
+function vetNum(v, int) {
+  const s = String(v == null ? '' : v).trim().replace(',', '.');
+  if (!s) return null;
+  const n = int ? parseInt(s, 10) : Math.round(parseFloat(s) * 10) / 10;
+  return Number.isFinite(n) ? n : NaN;
+}
+
+window.saveVetXc = async function (outcome) {
+  const f = vetForm;
+  if (!f || f.saving) return;
+  const box = document.getElementById('vet-comment'); if (box) f.comment = box.value;
+  vetCaptureInputs();
+  const body = { EventNo: vet.eventNo, TimeTableID: f.ttId, EntryID: f.entryId, Tags: f.tags.join(', '), Outcome: outcome || '',
+    Comment: f.comment || '', ClientAtUtc: new Date().toISOString(), ClientId: newClientId('vx') };
+  for (const i of [1, 2, 3]) {
+    const tv = vetNum(f['t' + i], false), hv = vetNum(f['h' + i], true);
+    if (Number.isNaN(tv) || Number.isNaN(hv)) { f.error = 'Check the numbers for the ' + ['0-2', '10', '20'][i - 1] + ' min reading.'; renderVetXcForm(); return; }
+    if (tv != null && (tv < 34 || tv > 44)) { f.error = 'Temperature ' + tv + ' looks wrong (34 to 44 °C).'; renderVetXcForm(); return; }
+    if (hv != null && (hv < 20 || hv > 250)) { f.error = 'Heart rate ' + hv + ' looks wrong (20 to 250).'; renderVetXcForm(); return; }
+    body['Temp' + i] = tv; body['Hr' + i] = hv;
+  }
+  if (!outcome && body.Temp1 == null && body.Hr1 == null && body.Temp2 == null && body.Hr2 == null && body.Temp3 == null && body.Hr3 == null && !body.Comment.trim()) {
+    f.error = 'Type a reading first.'; renderVetXcForm(); return;
+  }
+  const t = vetTt(f.ttId), e = t && vetEntry(t, f.entryId);
+  renderVetXcForm();
+  const ok = await vetPost(2, '/api/vet/xc', body, 'XC recovery #' + ((e && vf(e, 'BackNo')) || ''));
+  if (!ok) { renderVetXcForm(); return; }
+  window.closeVetModal();
+  renderVetAll();
+  if (outcome === 'REFER' && e) {
+    const r = vetRec(2, f.ttId, f.entryId);
+    const reads = r ? [1, 2, 3].map(i => vf(r, 'Temp' + i) != null || vf(r, 'Hr' + i) != null
+      ? ['0-2', '10', '20'][i - 1] + ' min ' + (vf(r, 'Temp' + i) ?? '–') + '° ' + (vf(r, 'Hr' + i) ?? '–') : '').filter(Boolean).join(', ') : '';
+    window.openVetCall(0, { entryId: vf(e, 'EntryID'), backNo: vf(e, 'BackNo'), horse: vetHorse(e), rider: vetEntryName(e),
+      place: 'XC finish', comment: 'Referred from XC recovery' + (reads ? ': ' + reads : '') + '.' });
+  }
+};
+
+// ----- vet call sheet -----
+
+function vetAllHorses() {
+  const list = [];
+  (vet.riders || []).forEach(r => {
+    const name = [riderFirstName(r), riderSurname(r)].filter(Boolean).join(' ');
+    riderEntries(r).forEach(e => {
+      const horseId = entityId(vf(e, 'HorseAutoID'));
+      if (!horseId) return;
+      const entryId = entityId(vf(e, 'EntryID'));
+      if (list.some(x => x.entryId === entryId)) return;
+      list.push({ entryId, backNo: vf(e, 'BackNo') || 0, horse: String(vf(e, 'HorseName') || '').trim(), rider: name,
+        yards: (vf(e, 'YardNos') || []).map(String) });
+    });
+  });
+  return list.sort((a, b) => (a.backNo || 1e9) - (b.backNo || 1e9));
+}
+
+window.openVetCall = function (id, preset) {
+  const c = id ? vetCalls().find(x => entityId(vf(x, 'VetRecordID')) === entityId(id)) : null;
+  const p = preset || {};
+  const loc = c ? String(vf(c, 'Location') || '') : (p.place || '');
+  const fenceM = /^XC fence\s*(.*)$/.exec(loc);
+  vetForm = { kind: 'call', id: c ? entityId(vf(c, 'VetRecordID')) : 0, clientId: newClientId('vc'),
+    entryId: c ? entityId(vf(c, 'EntryID')) : entityId(p.entryId), backNo: c ? vf(c, 'BackNo') || 0 : p.backNo || 0,
+    horse: c ? String(vf(c, 'HorseName') || '') : p.horse || '', rider: c ? String(vf(c, 'RiderName') || '') : p.rider || '',
+    unknown: c ? !entityId(vf(c, 'EntryID')) : false, horseText: c ? String(vf(c, 'HorseText') || '') : '', picking: !c && !p.entryId,
+    horseQuery: '', place: fenceM ? 'XC fence' : loc, fence: fenceM ? fenceM[1] : '',
+    reason: c ? String(vf(c, 'Reason') || '') : '', calledBy: c ? String(vf(c, 'CalledBy') || '') : '',
+    treating: c ? String(vf(c, 'TreatingVet') || '') : '', outcome: c ? String(vf(c, 'Outcome') || 'Open') : 'Open',
+    comment: p.comment || '', saving: false, error: '' };
+  openVetModal(c ? 'Vet call' : 'New vet call');
+  renderVetCallForm();
+  if (vetForm.picking) setTimeout(() => { try { document.getElementById('vet-horse-search').focus(); } catch (_) {} }, 60);
+};
+
+window.vetPickHorse = function (entryId) {
+  const f = vetForm;
+  if (!f) return;
+  const box = document.getElementById('vet-comment'); if (box) f.comment = box.value;
+  vetCaptureInputs();
+  if (entryId === -1) { Object.assign(f, { unknown: true, entryId: 0, backNo: 0, horse: '', rider: '', picking: false }); }
+  else if (entryId === 0) { f.picking = true; f.horseQuery = ''; }
+  else {
+    const h = vetAllHorses().find(x => x.entryId === entityId(entryId));
+    if (h) Object.assign(f, { unknown: false, entryId: h.entryId, backNo: h.backNo, horse: h.horse, rider: h.rider, picking: false, horseText: '' });
+  }
+  renderVetCallForm();
+  if (f.picking) setTimeout(() => { try { document.getElementById('vet-horse-search').focus(); } catch (_) {} }, 30);
+};
+
+window.onVetHorseSearch = function () {
+  const f = vetForm;
+  const el = document.getElementById('vet-horse-search');
+  if (!f || !el) return;
+  f.horseQuery = el.value;
+  const out = document.getElementById('vet-horse-results');
+  if (out) out.innerHTML = vetHorseResults(f.horseQuery);
+};
+
+function vetHorseResults(q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return '<div class="text-[12px] text-[#6B6A65] py-1">Type a back number, horse name or yard number.</div>';
+  const nq = q.replace(/\s+/g, '');
+  const list = vetAllHorses().filter(h => (/^\d+$/.test(q) && String(h.backNo).startsWith(q))
+    || h.horse.toLowerCase().includes(q) || h.yards.some(y => normYard(y).startsWith(nq))).slice(0, 8);
+  if (!list.length) return '<div class="text-[12px] text-[#6B6A65] py-1">No horse matches.' + (vet.riders.length ? '' : ' (The horse list loads with signal.)') + '</div>';
+  return list.map(h => '<button type="button" class="card w-full text-left p-2 mt-1 flex items-center gap-2" onclick="vetPickHorse(' + h.entryId + ')">'
+    + '<span class="bn-badge">' + (h.backNo || '–') + '</span><span class="min-w-0"><span class="font-bold block truncate">' + escapeHtml(h.horse) + '</span>'
+    + '<span class="text-[12px] text-[#6B6A65] block truncate">' + escapeHtml([h.rider, h.yards.length ? 'Yard ' + h.yards.join(', ') : ''].filter(Boolean).join(' · ')) + '</span></span></button>').join('');
+}
+
+function renderVetCallForm() {
+  const f = vetForm, body = document.getElementById('vet-modal-body');
+  if (!f || !body) return;
+  const c = f.id ? vetCalls().find(x => entityId(vf(x, 'VetRecordID')) === f.id) : null;
+  const chips = (list, field) => '<div class="flex flex-wrap gap-2">' + list.map(v => '<button type="button" class="vet-chip' + (f[field] === v ? ' on' : '')
+    + '" onclick="vetSet(\'' + field + '\',\'' + v.replace(/'/g, "\\'") + '\')">' + escapeHtml(v === 'XC fence' ? 'XC fence…' : v) + '</button>').join('') + '</div>';
+  let horse;
+  if (f.picking) {
+    horse = '<input type="search" id="vet-horse-search" class="f-input" placeholder="Back no, horse or yard" autocomplete="off" autocapitalize="none" oninput="onVetHorseSearch()" value="' + escapeHtml(f.horseQuery) + '">'
+      + '<div id="vet-horse-results">' + vetHorseResults(f.horseQuery) + '</div>'
+      + '<button type="button" class="text-[13px] font-semibold underline mt-2" style="color:#1E3A5F" onclick="vetPickHorse(-1)">Horse not at this event</button>';
+  } else if (f.unknown) {
+    horse = '<input id="vet-horsetext" class="f-input" maxlength="100" placeholder="Describe the horse (e.g. bay pony in the float park)" value="' + escapeHtml(f.horseText) + '">'
+      + '<button type="button" class="text-[13px] font-semibold underline mt-1" style="color:#1E3A5F" onclick="vetPickHorse(0)">Pick an entered horse</button>';
+  } else {
+    horse = '<div class="card p-2 flex items-center gap-2"><span class="bn-badge">' + (f.backNo || '–') + '</span><span class="flex-1 min-w-0"><span class="font-bold block truncate">'
+      + escapeHtml(f.horse || 'Horse') + '</span><span class="text-[12px] text-[#6B6A65] block truncate">' + escapeHtml(f.rider) + '</span></span>'
+      + '<button type="button" class="text-[13px] font-semibold underline" style="color:#1E3A5F" onclick="vetPickHorse(0)">Change</button></div>';
+  }
+  const places = (vet.hasXc ? VET_CALL_PLACES_XC : []).concat(VET_CALL_PLACES);
+  const calledBy = VET_CALLED_BY.filter(v => vet.hasXc || v !== 'Fence judge');
+  body.innerHTML = (c ? '<div class="text-[12px] text-[#6B6A65]">' + escapeHtml(['Called ' + hhmmOf(vf(c, 'CallAtNz')), vf(c, 'CreatedBy') ? 'recorded by ' + vf(c, 'CreatedBy') : ''].filter(Boolean).join(' · ')) + '</div>' : '')
+    + '<div class="f-label">Horse</div>' + horse
+    + '<div class="f-label">Where</div>' + chips(places, 'place')
+    + (f.place === 'XC fence' ? '<input id="vet-fence" class="f-input mt-2" inputmode="numeric" maxlength="10" placeholder="Fence number" value="' + escapeHtml(f.fence) + '">' : '')
+    + '<div class="f-label">Why</div>' + chips(VET_CALL_REASONS, 'reason')
+    + '<div class="f-label">Called by</div>' + chips(calledBy, 'calledBy')
+    + '<div class="f-label">Treating vet</div><input id="vet-treating" class="f-input" maxlength="100" placeholder="Name (if a treating vet came)" value="' + escapeHtml(f.treating) + '">'
+    + '<div class="f-label">Outcome</div>' + chips(VET_CALL_OUTCOMES, 'outcome')
+    + (f.outcome === 'Withdrawn' ? '<div class="text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">The app does not withdraw the entry in the results. Tell the office so they withdraw it in Access.</div>' : '')
+    + vetCommentsHtml(c && vf(c, 'Comment')) + vetCommentBox(c ? 'Add an update' : 'Notes')
+    + (f.error ? '<div class="text-[13px] text-[#B42318] font-semibold mt-2">' + escapeHtml(f.error) + '</div>' : '')
+    + '<button type="button" class="vet-save mt-3" onclick="saveVetCall()"' + (f.saving ? ' disabled' : '') + '>' + (f.saving ? 'Saving…' : 'Save call') + '</button>';
+}
+
+window.saveVetCall = async function () {
+  const f = vetForm;
+  if (!f || f.saving) return;
+  const box = document.getElementById('vet-comment'); if (box) f.comment = box.value;
+  vetCaptureInputs();
+  if (f.picking && !f.unknown) { f.error = 'Pick the horse, or tap Horse not at this event.'; renderVetCallForm(); return; }
+  if (!f.reason && !String(f.comment || '').trim()) { f.error = 'Say why the vet was called (or add a note).'; renderVetCallForm(); return; }
+  const place = f.place === 'XC fence' ? ('XC fence ' + String(f.fence || '').trim()).trim() : f.place;
+  const body = { EventNo: vet.eventNo, VetRecordID: f.id, EntryID: f.unknown ? 0 : f.entryId, BackNo: f.unknown ? 0 : f.backNo,
+    HorseText: f.unknown ? (String(f.horseText || '').trim() || 'Unknown horse') : '', Location: place, Reason: f.reason, CalledBy: f.calledBy,
+    TreatingVet: f.treating, Outcome: f.outcome || 'Open', Comment: f.comment || '', ClientAtUtc: new Date().toISOString(),
+    ClientId: f.id ? '' : f.clientId, _horseName: f.unknown ? '' : f.horse, _riderName: f.unknown ? '' : f.rider };
+  renderVetCallForm();
+  const ok = await vetPost(3, '/api/vet/call', body, 'Vet call' + (f.backNo ? ' #' + f.backNo : ''));
+  if (!ok) { renderVetCallForm(); return; }
+  window.closeVetModal();
+  vet.view = 'calls';
+  vet.viewPicked = true;
+  renderVetAll();
 };
 
 // ----- Voice to text (as the XC comment box): store app = the phone's own speech recognition, website = browser -----
@@ -3980,6 +4893,10 @@ window.updateRiderPushStatus = async function () {
 
 
 function getStewardsScreen() {
+  const vtt = document.getElementById('screen-vettt');
+  if (vtt && !vtt.classList.contains('hidden')) return 'vettt';
+  const vt = document.getElementById('screen-vet');
+  if (vt && !vt.classList.contains('hidden')) return 'vet';
   const mr = document.getElementById('screen-medicrider');
   if (mr && !mr.classList.contains('hidden')) return 'medicrider';
   const md = document.getElementById('screen-medic');
@@ -4013,6 +4930,8 @@ function screenHistoryUrl(screen) {
   if (screen === 'medic') return location.pathname + '#medic';
   if (screen === 'medicrider') return location.pathname + '#medicrider';
   if (screen === 'yarding') return location.pathname + '#yarding';
+  if (screen === 'vet') return location.pathname + '#vet';
+  if (screen === 'vettt') return location.pathname + '#vettt';
   return location.pathname;
 }
 
@@ -4133,6 +5052,11 @@ function showCloseAppConfirm() {
 }
 
 function closeTopOverlayIfOpen() {
+  const vetModal = document.getElementById('vet-modal');
+  if (isOverlayVisible(vetModal)) {
+    try { window.closeVetModal(); } catch (_) {}
+    return true;
+  }
   const fallModal = document.getElementById('fall-modal');
   if (isOverlayVisible(fallModal)) {
     try { window.closeFallForm(); } catch (_) {}
@@ -4166,6 +5090,8 @@ function navigateAppBack() {
     else if (sc === 'class') window.closeTimetable();
     else if (sc === 'stewards') window.closeStewards();
     else if (sc === 'yarding') window.closeYarding();
+    else if (sc === 'vettt') window.closeVetTimetable();
+    else if (sc === 'vet') window.closeVet();
   } catch (e) {
     console.warn('[Stewards] navigateAppBack', e);
   }

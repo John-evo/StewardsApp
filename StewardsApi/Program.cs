@@ -724,6 +724,69 @@ WHERE AutoID = @id AND EventNo = @ev", new { v = req.Notified ? 1 : 0, id = req.
         return Results.Ok(new { success = true });
     }).RequireAuthorization();
 
+    // ==================== VET (John, 21 Dec 2026) ====================
+    // Horse inspections from the timetable, XC recovery (eventing), vet calls. tblVetRecords (sql/07_vet_screen.sql).
+    IResult NotVet() => Results.Json(new { success = false, message = "You are not a vet on this event." }, statusCode: 403);
+    IResult VetNotSetUp() => Results.Json(new { success = false, message = "The database is not set up for the Vet screen yet (sql/07)." }, statusCode: 500);
+
+    // withRiders=1 (opening / Refresh) also sends every rider with their horses, for picking the horse on a vet call.
+    app.MapGet("/api/vet", async (HttpContext http, int eventNo, int? withRiders) =>
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenVet)) return NotVet();
+        try
+        {
+            var data = await StewardsVet.LoadAsync(conn, eventNo);
+            var riders = (withRiders ?? 0) != 0 ? await StewardsRiders.LoadAsync(conn, eventNo) : null;
+            http.Response.Headers["Cache-Control"] = "no-store";
+            return Results.Ok(new { success = true, eventNo, loadedAt = DateTime.UtcNow, data.Timetables, data.Records, data.HasInspections, data.HasXc, riders });
+        }
+        catch (Exception ex) when (StewardsVet.MissingTable(ex)) { return VetNotSetUp(); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Vet] load failed (event {eventNo}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not read the vet lists." }, statusCode: 500);
+        }
+    }).RequireAuthorization();
+
+    async Task<IResult> VetSave(HttpContext http, int eventNo, Func<MySqlConnection, int, Task<StewardsVet.SaveResult>> save, int actionId, string what)
+    {
+        await using var conn = new MySqlConnection(connectionString);
+        await conn.OpenAsync();
+        if (!await StewardsAccess.MayUseScreenAsync(conn, http.User, eventNo, StewardsAppCatalog.ScreenVet)) return NotVet();
+        int caller = StewardsAccess.Caller(http.User);
+        StewardsVet.SaveResult res;
+        try { res = await save(conn, caller); }
+        catch (Exception ex) when (StewardsVet.MissingTable(ex)) { return VetNotSetUp(); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Vet] {what} save failed (event {eventNo}): {ex}");
+            return Results.Json(new { success = false, message = "The server could not save the " + what + "." }, statusCode: 500);
+        }
+        if (!res.Ok) return Results.Json(new { success = false, message = res.Error }, statusCode: res.StatusCode);
+        if (res.Changes.Count > 0)
+            await EvoEditLog.WriteAsync(connectionString, new EvoEditEntry
+            {
+                ActionId = actionId, AppCode = StewardsAppCatalog.AppCode, EventNo = eventNo, RiderAutoId = caller,
+                TableName = actionId == StewardsVet.ActionInspection ? "tblScores" : "tblVetRecords", RecordId = res.VetRecordID,
+                BackNo = res.BackNo == 0 ? null : res.BackNo, RowsAffected = 1, Fields = res.Changes
+            }.WithClient(http));
+        return Results.Ok(new { success = true, vetRecordId = res.VetRecordID, scoresColumn = res.ScoresColumn });
+    }
+
+    app.MapPost("/api/vet/inspection", (HttpContext http, StewardsVet.InspectionRequest req) =>
+        VetSave(http, req.EventNo, (c, caller) => StewardsVet.SaveInspectionAsync(c, req, caller, DateTime.UtcNow), StewardsVet.ActionInspection, "inspection"))
+        .RequireAuthorization();
+
+    app.MapPost("/api/vet/xc", (HttpContext http, StewardsVet.XcRequest req) =>
+        VetSave(http, req.EventNo, (c, caller) => StewardsVet.SaveXcAsync(c, req, caller, DateTime.UtcNow), StewardsVet.ActionXc, "XC recovery reading"))
+        .RequireAuthorization();
+
+    app.MapPost("/api/vet/call", (HttpContext http, StewardsVet.CallRequest req) =>
+        VetSave(http, req.EventNo, (c, caller) => StewardsVet.SaveCallAsync(c, req, caller, DateTime.UtcNow), StewardsVet.ActionCall, "vet call"))
+        .RequireAuthorization();
+
     // ==================== PUSH ====================
     app.MapEvoPush(pushService);
 

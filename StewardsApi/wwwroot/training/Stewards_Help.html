@@ -75,6 +75,7 @@
       <button type="button" data-screen="home">Home</button>
       <button type="button" data-screen="stewards">Stewards</button>
       <button type="button" data-screen="medic">Medic</button>
+      <button type="button" data-screen="vet">Vet</button>
       <button type="button" data-screen="yarding">Yarding</button>
     </div>
     <div class="jump">
@@ -355,6 +356,68 @@
     <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
   </section>
 
+  <section class="screen-help" data-screen="vet" data-title="Vet">
+    <div class="sec">
+      <div class="card" style="background:#fff;">
+        <div style="font-weight:800;font-size:15px;">Contents</div>
+        <ul class="toc">
+          <li class="grp normal">Part 1 · Normal operation</li>
+          <li><a href="#vet-n1"><span class="num">1</span>The Vet screen</a></li>
+          <li><a href="#vet-n2"><span class="num">2</span>Horse inspections</a></li>
+          <li><a href="#vet-n3"><span class="num">3</span>XC recovery (eventing)</a></li>
+          <li><a href="#vet-n4"><span class="num">4</span>Vet calls</a></li>
+          <li class="grp exc">Part 2 · Exceptions</li>
+          <li><a href="#vet-xa"><span class="letter">A</span>A horse is held</a></li>
+          <li><a href="#vet-xb"><span class="letter">B</span>Wrong result saved</a></li>
+          <li><a href="#vet-xc"><span class="letter">C</span>A horse is not on the list</a></li>
+          <li><a href="#vet-xd"><span class="letter">D</span>Horse withdrawn by the vet</a></li>
+          <li><a href="#vet-xe"><span class="letter">E</span>No signal</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="part normal" id="vet-normal"><div class="p-kicker">Part 1</div><div class="p-title">Normal operation</div><p>For the official vet (or their writer): inspections, XC recovery and vet calls at this event.</p></div>
+    <div class="sec">
+      <h3 id="vet-n1"><span class="num">1</span>The Vet screen</h3>
+      <p>What you see depends on the event. Eventing: Inspections, XC recovery and Calls. Other events with an arrival or horse inspection in the timetable: Inspections and Calls. Any other show: Calls only. A red number on a tab means something is waiting.</p>
+      <h3 id="vet-n2"><span class="num">2</span>Horse inspections</h3>
+      <p>Inspections lists every inspection in the event timetable (arrival, 1st and 2nd horse inspection) by day, with how many horses are done, held and not accepted. Tap one for its running order by back number. Tap a horse, tick that its ID (passport) was checked (and vaccinations at an arrival inspection), pick Accepted, Held, Not accepted or Withdrawn, add a comment if needed (type or Voice) and Save.</p>
+      <p>For the 1st and 2nd horse inspection the final result also goes into the results: Not accepted shows as V, Withdrawn as W, Accepted leaves the result clear.</p>
+      <h3 id="vet-n3"><span class="num">3</span>XC recovery (eventing)</h3>
+      <p>Horses appear as they finish cross country (from the XC finish timer), with the reading that is due next: 0-2 minutes, 10 minutes, 20 minutes. Tap a horse, type the temperature and heart rate and tap Save reading. A red High shows when the latest temperature is 40.0 °C or more, or the heart rate is 80 or more from the 10 minute reading on. When the horse has recovered tap OK to leave. Refer to treating vet closes the recovery and opens a vet call for that horse.</p>
+      <h3 id="vet-n4"><span class="num">4</span>Vet calls</h3>
+      <p>Use Calls for anything outside the inspections: a fall on course, a lame horse in the warm-up, the treating vet called to the stables. Tap + New vet call, pick the horse (search back number, horse name or yard) or Horse not at this event, then where, why, who called, the treating vet and the outcome, and add notes. Open calls stay at the top. Tap a call to add an update or change the outcome.</p>
+    </div>
+    <div class="part exc" id="vet-exceptions"><div class="p-kicker">Part 2</div><div class="p-title">Exceptions</div><p>When something is not normal.</p></div>
+    <div class="sec">
+      <div class="exc-card" id="vet-xa">
+        <h3><span class="letter">A</span>A horse is held</h3>
+        <div class="when"><strong>When:</strong> the panel sends a horse to the holding box.</div>
+        <p>Pick Held and Save. The horse moves to the top of the list under Held. When it is re-presented, tap it and pick Accepted or Not accepted under Re-inspection. That is the final result.</p>
+      </div>
+      <div class="exc-card" id="vet-xb">
+        <h3><span class="letter">B</span>Wrong result saved</h3>
+        <div class="when"><strong>When:</strong> you tapped the wrong result.</div>
+        <p>Tap the horse again, pick the right result and Save. The change is logged with your name.</p>
+      </div>
+      <div class="exc-card" id="vet-xc">
+        <h3><span class="letter">C</span>A horse is not on the list</h3>
+        <div class="when"><strong>When:</strong> a horse is presented that is not in the running order.</div>
+        <p>The running order comes from the timetable in Access. Ask the office to add the entry to the class, then tap Refresh. Scratched entries are not shown.</p>
+      </div>
+      <div class="exc-card" id="vet-xd">
+        <h3><span class="letter">D</span>Horse withdrawn by the vet</h3>
+        <div class="when"><strong>When:</strong> a vet call ends with Withdrawn.</div>
+        <p>The call is saved, but the entry is not withdrawn in the results by the app. Tell the office so they withdraw it in Access.</p>
+      </div>
+      <div class="exc-card" id="vet-xe">
+        <h3><span class="letter">E</span>No signal</h3>
+        <div class="when"><strong>When:</strong> the screen says something is waiting to send.</div>
+        <p>Results, readings and calls saved with no signal are kept on the phone and send by themselves when signal is back. The lists show the last copy saved on the phone.</p>
+      </div>
+    </div>
+    <div class="foot">EvoStewards help · Part 1 normal operation, Part 2 exceptions</div>
+  </section>
+
   <section class="screen-help" data-screen="yarding" data-title="Yarding">
     <div class="sec">
       <div class="card" style="background:#fff;">
@@ -413,7 +476,8 @@
     home: 'home', 'screen-home': 'home',
     stewards: 'stewards', 'screen-stewards': 'stewards',
     medic: 'medic', 'screen-medic': 'medic', medicrider: 'medic',
-    yarding: 'yarding', 'screen-yarding': 'yarding'
+    yarding: 'yarding', 'screen-yarding': 'yarding',
+    vet: 'vet', 'screen-vet': 'vet', vettt: 'vet'
   };
   var current = '';
 
