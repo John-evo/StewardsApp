@@ -18,13 +18,16 @@ public static class StewardsAppCatalog
     public const string ScreenMedic = "medic";
     /// <summary>Yarding coordinator: riders with yarded horses, their details, the yard list (sql/06_yarding_screen.sql).</summary>
     public const string ScreenYarding = "yarding";
+    /// <summary>Vet: horse inspections from the timetable, XC recovery (eventing), vet calls (sql/07_vet_screen.sql).</summary>
+    public const string ScreenVet = "vet";
 
     private static readonly Dictionary<string, long[]> NoScreens = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, string> Labels = new(StringComparer.OrdinalIgnoreCase)
     {
         [ScreenStewards] = "Stewards",
         [ScreenMedic] = "Medic",
-        [ScreenYarding] = "Yarding"
+        [ScreenYarding] = "Yarding",
+        [ScreenVet] = "Vet"
     };
 
     public static Task<EvoAppCatalog> LoadCachedAsync(string connectionString, int appsettingsTestEventNo)

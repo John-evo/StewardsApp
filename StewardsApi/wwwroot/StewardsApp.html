@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   <script>
   (function () {
-    var BUILD = '2026-12-18-yarding1';
+    var BUILD = '2026-12-21-vet1';
     window.STEWARDS_HTML_BUILD = BUILD;
     window.STEWARDS_PWA_FLAG = 'stewards_pwa_installed_v1';
     // Hide Install buttons before first paint when this is already the home-screen app.
@@ -127,6 +127,38 @@
     .med-green { background: #E7F5EC; color: #146C4E; }
     .role-btn.medic { background: #B42318; box-shadow: 0 4px 14px rgba(180,35,24,.30); }
     .role-btn.yarding { background: #C4540D; box-shadow: 0 4px 14px rgba(196,84,13,.30); }
+    /* Vet (John, 21 Dec 2026) */
+    .role-btn.vet { background: #0F6E56; box-shadow: 0 4px 14px rgba(15,110,86,.30); }
+    .vet-pill { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
+    .vp-ok { background: #E3F2EC; color: #0F6E56; }
+    .vp-held { background: #FEF3C7; color: #B45309; }
+    .vp-np { background: #FEE4E2; color: #B42318; }
+    .vp-wd { background: #EEEEEE; color: #555; }
+    .vp-todo { background: #EEF2F7; color: #475467; }
+    .vet-row { cursor: pointer; }
+    .vet-row:active { background: #F6F5F1; }
+    .vet-row.held { background: #FFFBEB; border-color: #FCD34D; }
+    .vet-row.alert { background: #FEF3F2; border-color: #FDA29B; }
+    .vet-grp { font-size: 11px; font-weight: 800; color: #6B6A65; text-transform: uppercase; letter-spacing: .04em; padding: 6px 0 0; }
+    .vet-res { font-size: 15px; font-weight: 800; padding: 13px 6px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; }
+    .vet-res.ok { background: #E3F2EC; color: #0F6E56; }
+    .vet-res.held { background: #FEF3C7; color: #B45309; }
+    .vet-res.np { background: #FEE4E2; color: #B42318; }
+    .vet-res.wd { background: #EEEEEE; color: #444; }
+    .vet-res.on { border-color: currentColor; box-shadow: inset 0 0 0 2px #fff; }
+    .vet-tick { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; padding: 6px 0; cursor: pointer; }
+    .vet-tick input { width: 22px; height: 22px; accent-color: #0F6E56; }
+    .vet-read { width: 78px; text-align: center; font-size: 17px; font-weight: 700; padding: 8px 4px; border: 1px solid #CBD2DC; border-radius: 9px; background: #fff; }
+    .vet-read.high { color: #B42318; border-color: #FDA29B; }
+    .vet-save { width: 100%; padding: 13px; border: 0; border-radius: 13px; background: #0F6E56; color: #fff; font-weight: 800; font-size: 16px; cursor: pointer; }
+    .vet-save:disabled { opacity: .6; }
+    .vet-new { width: 100%; padding: .8rem 1rem; border: 0; border-radius: 12px; font-weight: 800; font-size: 15px; color: #fff; background: #0F6E56; cursor: pointer; }
+    .vet-chip { font-size: 12.5px; font-weight: 700; padding: 6px 11px; border-radius: 99px; border: 1px solid rgba(28,27,24,.18); background: #fff; color: #1C1B18; cursor: pointer; }
+    .vet-chip.on { background: #0F6E56; border-color: #0F6E56; color: #fff; }
+    .vet-prog { height: 6px; background: #EEE; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+    .vet-prog > div { height: 6px; background: #0F6E56; border-radius: 3px; }
+    #vet-tabs .view-tab { font-size: 13px; white-space: nowrap; padding: 8px 3px; }
+    .vet-tab-n { display: inline-block; min-width: 17px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: #B42318; color: #fff; font-size: 11px; line-height: 17px; }
     .yard-no { flex-shrink: 0; min-width: 3.4rem; text-align: center; font-weight: 800; font-size: 16px; padding: 8px 6px; border-radius: 10px; background: #FFF1E6; color: #C4540D; }
     .fall-btn { width: 100%; padding: .8rem 1rem; border: 0; border-radius: 12px; font-weight: 800; font-size: 15px; color: #fff; background: #B42318; cursor: pointer; }
     .fall-btn:active { transform: scale(0.985); }
@@ -241,13 +273,16 @@
                   class="flex-shrink-0 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-blue-600 text-white">Install</button>
         </div>
 
-        <!-- One button per role (tblAppRoleScreens): Stewards, Medic, Yarding. -->
+        <!-- One button per role (tblAppRoleScreens): Stewards, Medic, Vet, Yarding. -->
         <div id="home-role-buttons" class="hidden space-y-3">
           <button type="button" id="home-stewards-btn" onclick="openStewards()" class="role-btn">
             Stewards
           </button>
           <button type="button" id="home-medic-btn" onclick="openMedic()" class="role-btn medic hidden">
             Medic
+          </button>
+          <button type="button" id="home-vet-btn" onclick="openVet()" class="role-btn vet hidden">
+            Vet
           </button>
           <button type="button" id="home-yarding-btn" onclick="openYarding()" class="role-btn yarding hidden">
             Yarding
@@ -438,6 +473,59 @@
         <div id="medic-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
       </div>
 
+      <!-- Vet (John, 21 Dec 2026): horse inspections from the timetable, XC recovery (eventing), vet calls -->
+      <div id="screen-vet" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="px-4 py-3 flex items-center justify-between flex-shrink-0"
+             style="border-bottom:1px solid rgba(28,27,24,.10);">
+          <button type="button" onclick="closeVet()"
+                  class="text-base flex items-center gap-1 font-semibold text-[#1E3A5F] py-1">
+            <span aria-hidden="true">‹</span> Home
+          </button>
+          <div class="text-right min-w-0">
+            <div class="font-bold text-[#0F6E56] text-sm leading-tight">Vet</div>
+            <button type="button" onclick="openHelp('vet')" class="text-[11px] font-semibold underline" style="color:#1E3A5F;">Help</button>
+            <div id="vet-event-label" class="text-[11px] text-[#6B6A65] truncate max-w-[200px]"></div>
+          </div>
+        </div>
+        <div class="px-4 pt-3 pb-2 flex-shrink-0 space-y-2">
+          <div id="vet-tabs" class="view-tabs" role="tablist" aria-label="Show">
+            <button type="button" class="view-tab on" data-vet-view="insp" onclick="setVetView('insp')">Inspections</button>
+            <button type="button" class="view-tab" data-vet-view="xc" onclick="setVetView('xc')">XC recovery</button>
+            <button type="button" class="view-tab" data-vet-view="calls" onclick="setVetView('calls')">Calls</button>
+          </div>
+          <div id="vet-new-call" class="hidden"><button type="button" onclick="openVetCall(0)" class="vet-new">+ New vet call</button></div>
+          <div id="vet-chips" class="flex flex-wrap gap-2"></div>
+          <div id="vet-outbox" class="hidden text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></div>
+          <div class="flex items-center gap-2">
+            <div id="vet-count" class="flex-1 text-[11px] text-[#6B6A65]"></div>
+            <button type="button" onclick="refreshVet()" class="tt-title-btn" style="height:auto;">Refresh</button>
+          </div>
+          <div id="vet-status" class="hidden text-[12px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></div>
+        </div>
+        <div id="vet-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
+      </div>
+
+      <!-- Vet: one inspection timetable (running order) -->
+      <div id="screen-vettt" class="hidden flex-1 flex flex-col min-h-0">
+        <div class="px-4 py-3 flex items-center justify-between flex-shrink-0"
+             style="border-bottom:1px solid rgba(28,27,24,.10);">
+          <button type="button" onclick="closeVetTimetable()"
+                  class="text-base flex items-center gap-1 font-semibold text-[#1E3A5F] py-1">
+            <span aria-hidden="true">‹</span> Vet
+          </button>
+          <div class="text-right min-w-0">
+            <div id="vettt-title" class="font-bold text-[#0F6E56] text-sm leading-tight"></div>
+            <div id="vettt-sub" class="text-[11px] text-[#6B6A65] truncate max-w-[230px]"></div>
+          </div>
+        </div>
+        <div class="px-4 pt-3 pb-2 flex-shrink-0 space-y-2">
+          <div id="vettt-chips" class="flex flex-wrap gap-2"></div>
+          <input type="search" id="vettt-search" oninput="onVetTtSearch()" placeholder="Back no or horse name"
+                 autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" class="f-input" />
+        </div>
+        <div id="vettt-list" class="flex-1 overflow-y-auto px-4 pb-4 space-y-2"></div>
+      </div>
+
       <!-- Medic rider sheet: record the check (outcome + comment), ESNZ steps, contacts, falls and checks history -->
       <div id="screen-medicrider" class="hidden flex-1 flex flex-col min-h-0">
         <div class="px-4 py-3 flex items-center justify-between flex-shrink-0"
@@ -459,6 +547,18 @@
         </div>
       </div>
     </main>
+  </div>
+
+  <!-- Vet: record an inspection / XC recovery readings / a vet call -->
+  <div id="vet-modal" onclick="if (event.target.id === 'vet-modal') closeVetModal()"
+       class="hidden fixed inset-0 bg-black/70 z-[120] flex items-end sm:items-center justify-center">
+    <div onclick="event.stopImmediatePropagation()" class="bg-white w-full sm:max-w-[420px] sm:rounded-t-3xl sm:m-4 rounded-t-3xl p-5 shadow-2xl text-sm max-h-[92dvh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-1">
+        <div id="vet-modal-title" class="font-bold text-xl text-slate-800"></div>
+        <button type="button" onclick="closeVetModal()" class="text-3xl leading-none text-slate-400">×</button>
+      </div>
+      <div id="vet-modal-body"></div>
+    </div>
   </div>
 
   <!-- Add rider fall (stewards) / Rider came to me (medics) -->
@@ -599,7 +699,7 @@
   -->
   <script>
   (function () {
-    var FALLBACK = '2026-12-18-yarding1';
+    var FALLBACK = '2026-12-21-vet1';
     // This page's own version: app.js reloads the page once if it does not match (evo-update.js).
     window.__EVO_PAGE_VERSION = FALLBACK;
     function appBase() {

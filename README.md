@@ -25,6 +25,13 @@ bundle id `nz.evoevents.stewards`.
 - Steward notes on riders (9 Dec 2026, `tblStewardRiderNotes`, `sql/04_steward_notes.sql`): on rider details, every steward
   sees them with who wrote / changed each; add and edit with keyboard or voice (as XC: browser speech recognition, store app
   `@capgo/capacitor-speech-recognition`); marker on rider and class lists (`GET /api/stewards/notes/counts`). Edits log 6010.
+- Vet screen (21 Dec 2026, `tblVetRecords`, `sql/07_vet_screen.sql`, map the vet role there): **Inspections** = every arrival /
+  1st / 2nd horse inspection timetable (PhaseType 0/22/1/4), running order with held horses on top, record ID checked
+  (+ vaccinations at arrival), Accepted / Held / Not accepted / Withdrawn, re-inspection, comments. 1st / 2nd horse inspection
+  final result also goes to `tblScores.Inspection1/2` (Not accepted = 'V', Withdrawn = 'W', else empty; TrotUp1Result 'C').
+  **XC recovery** (events with an XC timetable): horses from `tblScores.XCFinishTime`, temp + HR at 0-2 / 10 / 20 min, High at
+  40.0 °C or HR 80+, OK or Refer (opens a vet call). **Calls**: any event, entered horse or unknown horse, where / why / called by /
+  treating vet / outcome, updates. `GET /api/vet`, `POST /api/vet/inspection|xc|call`, edit log 6020-6022, offline outbox.
 - Help per screen (`wwwroot/training/Stewards_Help.html`, Part 1 normal operation, Part 2 exceptions).
 - Store groundwork: `capacitor.config.ts`, `package.json` (Capacitor 8.5.2, same versions as SJ), `index.html`
   entry page (tells the OTA updater the bundle loaded), safe-area CSS, Android Back via `evo-native.js`,
