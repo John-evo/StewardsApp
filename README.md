@@ -1,10 +1,10 @@
-# EvoStewards (StewardsApp)
+# EvoWelfare (StewardsApp)
 
 App for stewards, medics and yarding convenors at Evo events. Built like the other Evo apps (SJ, XC, EndRider):
 a .NET 8 API (`StewardsApi`) serving an offline web app (`StewardsApi/wwwroot`), the shared Aurora MySQL database,
 the `evo-server-common` submodule, and the shared browser code from `evo-pwa-shell`.
 
-Live at `https://app.evoevents.co.nz/stewardsapp` (IIS application `/stewardsapp`). Store name **EvoStewards**,
+Live at `https://app.evoevents.co.nz/stewardsapp` (IIS application `/stewardsapp`). Store name **EvoWelfare**,
 bundle id `nz.evoevents.stewards`.
 
 ## What it does now

@@ -5,7 +5,7 @@ using MySqlConnector;
 namespace StewardsApi.Services;
 
 /// <summary>
-/// Rider falls and medic checks for EvoStewards (John, 9 Dec 2026). Everything is kept in the existing incident tables
+/// Rider falls and medic checks for EvoWelfare (John, 9 Dec 2026). Everything is kept in the existing incident tables
 /// (tblIncidents_Events + tblIncidentTypes / tblIncidentSubType), through Evo.Common EvoRiderMedical, so every app reads the same
 /// status. Stewards add falls outside the competition rings; medics see every fall at the event, record the result with a comment,
 /// and record a fall nobody captured ("Rider came to me"). The medic's comment is only ever sent to the Medic screen.

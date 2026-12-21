@@ -1,5 +1,5 @@
-// Service Worker - EvoStewards. The worker itself is the shared evo-sw.js (evo-pwa-shell). Bump CACHE_NAME on shell deploys.
-const CACHE_NAME = 'stewardsapp-v2-2026-12-21-vet1';
+// Service Worker - EvoWelfare. The worker itself is the shared evo-sw.js (evo-pwa-shell). Bump CACHE_NAME on shell deploys.
+const CACHE_NAME = 'stewardsapp-v2-2026-12-21-welfare1';
 importScripts('evo-sw.js?v=' + encodeURIComponent(CACHE_NAME));
 EvoSW.start({
   cacheName: CACHE_NAME,
@@ -35,7 +35,7 @@ self.addEventListener('push', (event) => {
         data = event.data.json();
       } catch (_) {
         const t = event.data.text();
-        data = { title: 'EvoStewards', body: t || 'New update from event officials.' };
+        data = { title: 'EvoWelfare', body: t || 'New update from event officials.' };
       }
     }
   } catch (e) {
@@ -43,7 +43,7 @@ self.addEventListener('push', (event) => {
     data = {};
   }
 
-  const title = (data && (data.title || data.Title)) || 'EvoStewards';
+  const title = (data && (data.title || data.Title)) || 'EvoWelfare';
   const body = (data && (data.body || data.Body)) || 'New update from event officials.';
   const eventNo = (data && (data.eventNo ?? data.EventNo)) || 0;
 

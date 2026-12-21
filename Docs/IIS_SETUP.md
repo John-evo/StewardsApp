@@ -1,4 +1,4 @@
-# EvoStewards: first install on the web server (once)
+# EvoWelfare: first install on the web server (once)
 
 About 10 minutes, on the web server, as Administrator. After this, every later deploy is just: extract the new zip
 over `C:\inetpub\wwwroot\StewardsApp` (shadow copy is on, so no need to stop the app pool).
@@ -42,7 +42,7 @@ icacls C:\inetpub\wwwroot\ShadowCopy\StewardsApp /grant "IIS AppPool\StewardsApp
 ## 5. Check
 
 - `https://app.evoevents.co.nz/stewardsapp/api/health` shows `"dbReachable":true`.
-- `https://app.evoevents.co.nz/stewardsapp/` shows the EvoStewards sign-in page.
+- `https://app.evoevents.co.nz/stewardsapp/` shows the EvoWelfare sign-in page.
 - `dir C:\inetpub\wwwroot\ShadowCopy\StewardsApp` has a numbered sub-folder (shadow copy working).
 
 If it shows HTTP 500.30, read the newest file in `C:\inetpub\wwwroot\StewardsApp\logs`.

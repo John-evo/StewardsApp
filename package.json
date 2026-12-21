@@ -2,7 +2,7 @@
   "name": "stewardsapp",
   "version": "1.0.0",
   "private": true,
-  "description": "EvoStewards: the web app in StewardsApi/wwwroot, and the Capacitor iOS / Android wrap of it for the stores. tailwind.css is prebuilt (npm run build:css).",
+  "description": "EvoWelfare: the web app in StewardsApi/wwwroot, and the Capacitor iOS / Android wrap of it for the stores. tailwind.css is prebuilt (npm run build:css).",
   "scripts": {
     "build:css": "tailwindcss -c ./tailwind.config.js -i ./tailwind-src.css -o ./StewardsApi/wwwroot/tailwind.css --minify",
     "sync:web": "for f in evo-native.js evo-env.js evo-auth.js evo-event.js evo-install.js evo-open.js evo-update.js evo-sw.js; do cp \"$f\" StewardsApi/wwwroot/; done",

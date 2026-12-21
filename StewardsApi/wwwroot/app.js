@@ -1,5 +1,5 @@
 // ============================================================
-// EvoStewards: app for stewards, medics and yarding convenors.
+// EvoWelfare: app for stewards, medics and yarding convenors.
 // Built like the other Evo apps: shared sign-in (evo-auth.js) with session tokens, shared current event
 // (/api/event/current, NZ date window, test event from tblApps), shared update code and service worker
 // (evo-update.js, evo-sw.js), store-app helpers (evo-native.js), per-screen help (training/Stewards_Help.html).
@@ -8,10 +8,10 @@
 // Medics and yarding later.
 // ============================================================
 
-const APP_NAME = 'EvoStewards';
+const APP_NAME = 'EvoWelfare';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-21-vet1';
+const APP_VERSION = '2026-12-21-welfare1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -3720,7 +3720,7 @@ async function startNativeVoiceToText(box, btn) {
       const perm = await plugin.requestPermissions();
       const st = perm && (perm.speechRecognition || perm.microphone);
       if (st && st !== 'granted') {
-        alert('Voice-to-text needs microphone permission.\n\nYou can simply type the note instead.\n\nTo use voice input: Settings -> Apps -> EvoStewards -> Permissions -> Microphone -> Allow.');
+        alert('Voice-to-text needs microphone permission.\n\nYou can simply type the note instead.\n\nTo use voice input: Settings -> Apps -> EvoWelfare -> Permissions -> Microphone -> Allow.');
         return;
       }
     }
@@ -4565,21 +4565,21 @@ function isAndroidBrowser() {
 
 function showSamsungHomeScreenHelp() {
   alert(
-    'Samsung Internet cannot install EvoStewards as a Play Store app.\n\n' +
+    'Samsung Internet cannot install EvoWelfare as a Play Store app.\n\n' +
     'Google Play Protect blocks it with "Unsafe app blocked" / "older version of Android". That is not your phone and not a virus. Samsung tries to package the website as an Android app, and Play Protect rejects that package.\n\n' +
     'You do not need that install. The app already works in this browser.\n\n' +
     'To put an icon on the Home screen:\n' +
     '1. Tap the menu (three lines, bottom right)\n' +
     '2. Add page to -> Home screen\n' +
     '3. Add\n\n' +
-    'Do not use Install app / Install EvoStewards in the browser menu.\n\n' +
+    'Do not use Install app / Install EvoWelfare in the browser menu.\n\n' +
     'Or open this page in Chrome: tap the three dots (top right) -> Add to Home screen -> Add.'
   );
 }
 
 function showAndroidChromeHomeScreenHelp() {
   alert(
-    'On Chrome, add EvoStewards to the Home screen like this:\n\n' +
+    'On Chrome, add EvoWelfare to the Home screen like this:\n\n' +
     '1. Tap the three dots (top right of Chrome)\n' +
     '2. Tap Add to Home screen\n' +
     '3. Tap Add\n\n' +
@@ -4661,7 +4661,7 @@ async function installPWA() {
   } else if (isChrome || isEdge) {
     msg += 'Correct install (desktop Chrome/Edge):\n';
     msg += '1. Prefer the install icon in the address bar.\n';
-    msg += '2. Or menu → Install app / Install EvoStewards.\n\n';
+    msg += '2. Or menu → Install app / Install EvoWelfare.\n\n';
     msg += 'Do not use "Create shortcut".';
   } else if (isFirefox || isSafari) {
     msg += 'Use Chrome or Microsoft Edge for the best desktop install, then Install app (not Create shortcut).';
@@ -4975,7 +4975,7 @@ function showCloseAppConfirm() {
     modal.innerHTML =
       '<div class="bg-white w-full sm:w-auto sm:min-w-[320px] sm:rounded-2xl sm:m-4 rounded-t-2xl p-4 shadow-2xl">'
       + '<div class="text-center mb-3">'
-      + '<div class="font-semibold text-lg text-[#1C1B18]">Close EvoStewards?</div>'
+      + '<div class="font-semibold text-lg text-[#1C1B18]">Close EvoWelfare?</div>'
       + '<div class="text-sm text-[#6B6A65] mt-1">You will leave the app and return to the phone home screen or previous app.</div>'
       + '</div>'
       + '<div class="flex flex-col gap-2">'

@@ -1,6 +1,6 @@
 {
-  "name": "EvoStewards",
-  "short_name": "EvoStewards",
+  "name": "EvoWelfare",
+  "short_name": "EvoWelfare",
   "description": "For stewards, medics and yarding convenors at Evo events. Offline-capable.",
   "id": "./",
   "start_url": "./StewardsApp.html",

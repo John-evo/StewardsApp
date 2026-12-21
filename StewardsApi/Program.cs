@@ -1,4 +1,4 @@
-// EvoStewards API: the server for the stewards / medics / yarding convenor app, built like the other Evo apps (shared
+// EvoWelfare API: the server for the stewards / medics / yarding convenor app, built like the other Evo apps (shared
 // evo-server-common for sign-in, session tokens, current event, test event, push and OTA; the web app in wwwroot).
 using Amazon.Runtime;
 using Amazon.SimpleEmailV2;
@@ -9,7 +9,7 @@ using StewardsApi;
 using StewardsApi.Services;
 using WebPush;
 
-const string AppName = "EvoStewards";
+const string AppName = "EvoWelfare";
 const string AppPage = "StewardsApp.html";
 
 try
@@ -153,7 +153,7 @@ try
         DefaultBody = "New update from event officials."
     });
     builder.Services.AddSingleton(pushService);
-    // Fall alerts to medics (the SJ API sends them too, to the same EvoStewards subscriptions).
+    // Fall alerts to medics (the SJ API sends them too, to the same EvoWelfare subscriptions).
     EvoMedicAlerts.Configure(connectionString, vapidPublic, vapidPrivate);
 
     // === Session tokens (identity only; each endpoint still checks the role on the event) ===
@@ -329,7 +329,7 @@ try
         Tokens = evoTokens,
         AppName = AppName,
         SmsName = AppName,
-        DefaultFromName = "Evo Events Stewards",
+        DefaultFromName = "Evo Events Welfare",
         PublicUrl = BuildPublicUrl,
         SesClient = sesClient,
         TestEventNo = EffectiveTestEventNoAsync
@@ -797,7 +797,7 @@ WHERE AutoID = @id AND EventNo = @ev", new { v = req.Notified ? 1 : 0, id = req.
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine("=== EvoStewards API FAILED TO START ===");
+    Console.Error.WriteLine("=== EvoWelfare API FAILED TO START ===");
     Console.Error.WriteLine(ex.ToString());
     Console.Error.WriteLine("Check: appsettings.json exists (copy appsettings.template.json), the app pool can read SSM /evo/*, and the logs folder is writable.");
     throw;

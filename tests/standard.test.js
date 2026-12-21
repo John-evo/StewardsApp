@@ -1,4 +1,4 @@
-// EvoStewards standard app checks (as the other Evo apps): session token on every call, shared /api/event/current, not-listed
+// EvoWelfare standard app checks (as the other Evo apps): session token on every call, shared /api/event/current, not-listed
 // recheck, offline start, home Stewards button -> empty Stewards screen, bundled assets, help page, versions in step.
 // Loads the real StewardsApp.html + app.js in jsdom.   cd tests && npm install && npm test
 const fs = require('fs');
@@ -360,7 +360,7 @@ async function boot(net, pre) {
   check('index.html (store entry) tells the OTA updater and opens StewardsApp.html', /notifyAppReady/.test(fs.readFileSync(web + 'index.html', 'utf8'))
     && /StewardsApp\.html/.test(fs.readFileSync(web + 'index.html', 'utf8')));
   const cap = fs.readFileSync(rootDir + 'capacitor.config.ts', 'utf8');
-  check('capacitor: EvoStewards, nz.evoevents.stewards, OTA /stewardsapp', /appName: 'EvoStewards'/.test(cap) && /nz\.evoevents\.stewards/.test(cap) && /\/stewardsapp\/api\/ota\/latest/.test(cap));
+  check('capacitor: EvoWelfare, nz.evoevents.stewards, OTA /stewardsapp', /appName: 'EvoWelfare'/.test(cap) && /nz\.evoevents\.stewards/.test(cap) && /\/stewardsapp\/api\/ota\/latest/.test(cap));
   const pub = fs.readFileSync(rootDir + 'StewardsApi/Publish-Prod.ps1', 'utf8');
   check('publish: OTA bundle stewards-<version>.zip with forward-slash paths', /stewards-\$ver\.zip/.test(pub) && /New-ForwardSlashZip/.test(pub) && /Replace\('\\', '\/'\)/.test(pub));
   check('no forgot / set password flow (removed on the server)', !/set-password|find-riders-by-email/.test(appJs));
