@@ -9,7 +9,7 @@ const bundledVersion: string = JSON.parse(readFileSync(`${webDir}/version.json`,
 
 const config: CapacitorConfig = {
   appId: 'nz.evoevents.stewards',
-  appName: 'EvoStewards',
+  appName: 'EvoWelfare',
   webDir,
   // Web view colour before the page paints, so there is no white flash.
   backgroundColor: '#F6F4EF',

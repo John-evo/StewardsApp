@@ -3,7 +3,7 @@ using Evo.Common;
 namespace StewardsApi.Services;
 
 /// <summary>
-/// EvoStewards' settings for the shared "current event" code (Evo.Common EvoCurrentEvent): set once in Program.cs and used by
+/// EvoWelfare' settings for the shared "current event" code (Evo.Common EvoCurrentEvent): set once in Program.cs and used by
 /// /api/event/current and by every signed-in call that checks the caller may act on an event (StewardsAccess).
 /// </summary>
 public static class StewardsEvent

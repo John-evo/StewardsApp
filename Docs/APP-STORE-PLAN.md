@@ -1,6 +1,6 @@
-# EvoStewards: store app plan
+# EvoWelfare: store app plan
 
-Same recipe as EvoSJ (`SJApp/docs/NATIVE-APP-PREP.md`). Name **EvoStewards**, bundle id `nz.evoevents.stewards`,
+Same recipe as EvoSJ (`SJApp/docs/NATIVE-APP-PREP.md`). Name **EvoWelfare**, bundle id `nz.evoevents.stewards`,
 navy icon (`Docs/icon-1024.png` is a placeholder: white EVO, orange STEWARDS on a `#2E568C` to `#142844` gradient).
 
 ## Done in the repo (web 2026-11-30-std1)
@@ -20,6 +20,6 @@ navy icon (`Docs/icon-1024.png` is a placeholder: white EVO, orange STEWARDS on 
 
 1. `npm install`, `npx cap add ios`, `npx cap add android`, then `npm run cap:sync`.
 2. Icon, launch screen, privacy manifest, signing, App Store Connect / Play Console records, listing, screenshots.
-3. A reviewer account: a password sign-in with an EvoStewards role on the test event.
+3. A reviewer account: a password sign-in with an EvoWelfare role on the test event.
 4. The load balancer rule that lets the `CapacitorUpdater/*` user agent reach `/stewardsapp/api/ota/latest`
    (as for `/showingapp/` and `/sjapp/`), or the store app works but never takes OTA updates.

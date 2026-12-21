@@ -5,7 +5,7 @@ using System.Security.Claims;
 namespace StewardsApi.Services;
 
 /// <summary>
-/// The sign-in check every EvoStewards call will use (the same rule as the other apps): the caller comes from the session token,
+/// The sign-in check every EvoWelfare call will use (the same rule as the other apps): the caller comes from the session token,
 /// never from the request; they may act on an event they hold one of the app's roles on (tblAppRoleScreens), or on the test
 /// event when the test event rule lets them on it (EvoCurrentEvent.MayActOnEventAsync).
 /// </summary>
