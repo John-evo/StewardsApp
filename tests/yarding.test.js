@@ -66,6 +66,24 @@ async function boot(screens) {
   check('loads /api/yarding', calls.some(c => /\/api\/yarding\?eventNo=77/.test(c.u)));
   const rows = () => [...d.querySelectorAll('#yarding-list .rider-row')].map(r => r.getAttribute('data-rider'));
   check('riders alphabetical', rows().join(',') === '1,2', rows().join(','));
+  {
+    const lines = [...d.querySelectorAll('[data-rider="1"] .horse-line')].map(l => l.textContent.replace(/\s+/g, ' ').trim());
+    check('yard shown only on its own horse line', lines.length === 1 && /Ace/.test(lines[0]) && /#11/.test(lines[0]) && /Yard A2/.test(lines[0]), lines.join(' | '));
+  }
+  {
+    // Stewards list shape: two horses, only one yarded, the yarded one with two yards; a horseless entry's back no.
+    const hl = w.riderHorseLines({ YardNos: ['C1', 'C2', 'R9'], Entries: [
+      { BackNo: 5, HorseAutoID: 51, HorseName: 'Duke', YardNos: ['C1', 'C2'] },
+      { BackNo: 5, HorseAutoID: 51, HorseName: 'Duke', YardNos: ['C1', 'C2'] },
+      { BackNo: 6, HorseAutoID: 52, HorseName: 'Earl', YardNos: [] },
+      { BackNo: 7, HorseAutoID: 0, HorseName: '', YardNos: [] }] });
+    const dv = d.createElement('div'); dv.innerHTML = hl.lines;
+    const ls = [...dv.querySelectorAll('.horse-line')].map(l => l.textContent.replace(/\s+/g, ' ').trim());
+    check('two horses, two lines', ls.length === 2, ls.join(' | '));
+    check('horse with two yards shows both, once each', /Duke/.test(ls[0]) && (ls[0].match(/Yard C1/g) || []).length === 1 && /Yard C2/.test(ls[0]) && /#5/.test(ls[0]), ls[0]);
+    check('other horse shows no yard', /Earl/.test(ls[1]) && !/Yard/.test(ls[1]) && /#6/.test(ls[1]), ls[1]);
+    check('horseless back no + rider-only yard stay in the top row', hl.riderBacks.join(',') === '7' && hl.riderYards.join(',') === 'R9', hl.riderBacks + ' / ' + hl.riderYards);
+  }
   const search = (mode, text) => { w.setYardingSearchMode(mode); d.getElementById('yarding-search').value = text; w.onYardingSearchInput(); };
   search('surname', 'bro'); check('search surname', rows().join(',') === '2', rows().join(','));
   search('backno', '11'); check('search back no', rows().join(',') === '1', rows().join(','));
