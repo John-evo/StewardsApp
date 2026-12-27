@@ -75,7 +75,9 @@ WHERE EventNo = @eventNo AND TRIM(IFNULL(YardNo, '')) <> ''", new { eventNo })).
                     (first.FirstName ?? "").Trim(),
                     (first.LastName ?? "").Trim(),
                     g.Select(d => d.BackNo ?? 0).Where(b => b != 0).Distinct().OrderBy(b => b).ToArray(),
-                    YardsFor(y => (y.RiderAutoID ?? 0) == g.Key || (y.HorseAutoID is int h && h != 0 && horses.Contains(h))),
+                    // A yard belongs to its horse (John, 27 Dec 2026): a row booked under this rider for a horse they do not
+                    // ride here is not theirs. Yards with no horse count for the rider they are booked under.
+                    YardsFor(y => (y.HorseAutoID is int h && h != 0) ? horses.Contains(h) : (y.RiderAutoID ?? 0) == g.Key),
                     entries);
             })
             .OrderBy(r => r.LastName, StringComparer.OrdinalIgnoreCase)

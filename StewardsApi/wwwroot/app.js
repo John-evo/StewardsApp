@@ -11,7 +11,7 @@
 const APP_NAME = 'EvoWelfare';
 // Bump on every deploy. MUST match wwwroot/version.json "build"/"version", the StewardsApp.html FALLBACK and BUILD,
 // and the sw.js CACHE_NAME (tests/standard.test.js checks all of them).
-const APP_VERSION = '2026-12-21-welfare1';
+const APP_VERSION = '2026-12-27-yardfix1';
 // The page this app.js was loaded by (StewardsApp.html FALLBACK). evo-update.js reloads a stale page once.
 const PAGE_VERSION = String(window.__EVO_PAGE_VERSION || window.STEWARDS_HTML_BUILD || '');
 
@@ -625,6 +625,35 @@ function formatLoadedAt(iso) {
   } catch (_) { return ''; }
 }
 
+/**
+ * Each horse on its own line with ITS back numbers and yards (John, 27 Dec 2026: a yard showed against every horse of the
+ * rider when the yards sat in one row above the horse names). A horse with two yards shows both. Back numbers of entries
+ * without a horse, and yards booked on the rider with no horse, stay in the top row (returned as riderBacks / riderYards).
+ */
+function riderHorseLines(r) {
+  const horses = new Map();
+  const horseYards = new Set();
+  const riderBacks = [];
+  riderEntries(r).forEach(e => {
+    const hid = entityId(e.HorseAutoID ?? e.horseAutoID);
+    const back = Number(e.BackNo ?? e.backNo) || 0;
+    const ys = (e.YardNos || e.yardNos || []).map(String);
+    if (!hid) { if (back && !riderBacks.includes(back)) riderBacks.push(back); return; }
+    if (!horses.has(hid)) horses.set(hid, { name: String(e.HorseName ?? e.horseName ?? '').trim(), backs: [], yards: [] });
+    const h = horses.get(hid);
+    if (back && !h.backs.includes(back)) h.backs.push(back);
+    ys.forEach(y => { horseYards.add(normYard(y)); if (!h.yards.some(v => normYard(v) === normYard(y))) h.yards.push(y); });
+  });
+  const riderYards = riderYardNos(r).filter(y => !horseYards.has(normYard(y)));
+  const lines = Array.from(horses.values()).map(h =>
+    '<div class="horse-line flex flex-wrap items-center gap-1 mt-1 text-[12px] text-[#4A4943]">'
+    + '<span class="truncate max-w-[60%]">' + escapeHtml(h.name || 'Horse') + '</span>'
+    + h.backs.sort((a, b) => a - b).map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
+    + h.yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
+    + '</div>').join('');
+  return { lines, riderBacks: riderBacks.sort((a, b) => a - b), riderYards };
+}
+
 function renderRiderList() {
   const listEl = document.getElementById('stewards-rider-list');
   const countEl = document.getElementById('stewards-count');
@@ -657,23 +686,17 @@ function renderRiderList() {
 
   listEl.innerHTML = shown.map(r => {
     const id = entityId(r.RiderAutoID ?? r.riderAutoID);
-    const backs = riderBackNos(r);
-    const yards = riderYardNos(r);
-    const horses = [];
-    riderEntries(r).forEach(e => {
-      const h = String(e.HorseName ?? e.horseName ?? '').trim();
-      if (h && !horses.includes(h)) horses.push(h);
-    });
+    const hl = riderHorseLines(r);
     return '<div class="card rider-row p-3 flex items-center gap-3" data-rider="' + id + '">'
       + '<div class="flex-1 min-w-0">'
       + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(riderDisplayName(r)) + '</div>'
       + '<div class="flex flex-wrap gap-1 mt-1">'
       + medPill(id)
       + noteChip(id)
-      + backs.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
-      + yards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
+      + hl.riderBacks.map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
+      + hl.riderYards.map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
       + '</div>'
-      + (horses.length ? '<div class="text-[12px] text-[#6B6A65] mt-1 truncate">' + escapeHtml(horses.join(' · ')) + '</div>' : '')
+      + hl.lines
       + '</div>'
       + '<button type="button" class="details-btn" onclick="openRiderDetails(' + id + ')">Details</button>'
       + '</div>';
@@ -1109,19 +1132,11 @@ window.setYardingView = function (view) {
 
 function yardingRiderRow(r) {
   const id = entityId(r.RiderAutoID ?? r.riderAutoID);
-  const horses = [];
-  riderEntries(r).forEach(e => {
-    const h = String(e.HorseName ?? e.horseName ?? '').trim();
-    if (h && !horses.includes(h)) horses.push(h);
-  });
+  // Yarding: only yarded horses, each with its own yards.
   return '<div class="card rider-row p-3 flex items-center gap-3" data-rider="' + id + '">'
     + '<div class="flex-1 min-w-0">'
     + '<div class="font-semibold text-[15px] text-[#1C1B18] truncate">' + escapeHtml(riderDisplayName(r)) + '</div>'
-    + '<div class="flex flex-wrap gap-1 mt-1">'
-    + riderBackNos(r).map(b => '<span class="chip chip-back">#' + b + '</span>').join('')
-    + riderYardNos(r).map(y => '<span class="chip chip-yard">Yard ' + escapeHtml(y) + '</span>').join('')
-    + '</div>'
-    + (horses.length ? '<div class="text-[12px] text-[#6B6A65] mt-1 truncate">' + escapeHtml(horses.join(' · ')) + '</div>' : '')
+    + riderHorseLines(r).lines
     + '</div>'
     + '<button type="button" class="details-btn" onclick="openRiderDetails(' + id + ', \'yarding\')">Details</button>'
     + '</div>';
