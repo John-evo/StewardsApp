@@ -312,7 +312,7 @@ try
     // ==================== SIGN-IN (shared Evo.Common, the same as every app) ====================
     app.MapEvoPasswordLogin(new EvoPasswordLoginOptions { ConnectionString = connectionString, Tokens = evoTokens });
     app.MapEvoForgotPasswordRemoved();
-    app.MapEvoLookupEligible(new EvoLookupOptions { ConnectionString = connectionString, TestEventNo = EffectiveTestEventNoAsync });
+    app.MapEvoLookupEligible(new EvoLookupOptions { ConnectionString = connectionString, TestEventNo = EffectiveTestEventNoAsync, App = StewardsEvent.Options });
 
     string BuildPublicUrl(HttpRequest request, string query)
     {
